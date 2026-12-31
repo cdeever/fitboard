@@ -1,0 +1,10 @@
+# Installed on the backend workload by `make deploy`. The key arriving starts
+# fitboardd, and a new key restarts it.
+[Unit]
+Description=Watch for fitboardd's Garmin key
+
+[Path]
+PathChanged=/run/fitboardd-secrets/garmin-key
+
+[Install]
+WantedBy=multi-user.target

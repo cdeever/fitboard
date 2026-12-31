@@ -1,0 +1,33 @@
+# Installed on the backend workload by `make deploy`.
+[Unit]
+Description=fitboardd, the fitness display backend
+Wants=network-online.target
+After=network-online.target
+# Started by fitboardd-key.path, once OpenBao Agent has fetched the key.
+ConditionPathExists=/run/fitboardd-secrets/garmin-key
+
+[Service]
+ExecStart=/usr/local/bin/fitboardd
+Environment=FB_DB=/var/lib/fitboardd/fitboard.db
+# Only the agent and root can read the key; systemd hands the service a copy.
+LoadCredential=garmin-key:/run/fitboardd-secrets/garmin-key
+Environment=FB_GARMIN_KEY_FILE=%d/garmin-key
+# Failed reads are retried by the program. This is for a crash, and slow so
+# that a crash loop does not press on Garmin.
+Restart=on-failure
+RestartSec=60
+
+DynamicUser=yes
+StateDirectory=fitboardd
+StateDirectoryMode=0700
+UMask=0077
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+SystemCallFilter=@system-service

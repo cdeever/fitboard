@@ -6,7 +6,7 @@
 # then README.md. Nothing below names this tenant; terraform.tfvars does.
 
 terraform {
-  required_version = ">= 1.5"
+  required_version = ">= 1.11" # write-only arguments, in secrets.tf
 
   required_providers {
     deevnet = {
