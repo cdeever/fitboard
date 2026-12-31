@@ -7,7 +7,7 @@ weight: 2
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Accepted 2026-12-31 |
 | **Date** | 2026-12-31 |
 | **Scope** | Where the backend keeps the activities it reads, and what happens when they are lost. Not how often Garmin is asked. |
 
@@ -72,3 +72,6 @@ and the file may be deleted at any time.**
 
 v1's own test: the store wiped on the workload, and seen to fill itself
 again with the same six numbers.
+
+**Accepted, 2026-12-31**, by the owner. The test on the workload is still to
+be made.

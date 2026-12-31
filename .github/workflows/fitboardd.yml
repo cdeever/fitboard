@@ -1,0 +1,25 @@
+name: fitboardd
+
+on:
+  push:
+    branches: [main]
+    paths: ['services/fitboardd/**', '.github/workflows/fitboardd.yml']
+  pull_request:
+    paths: ['services/fitboardd/**', '.github/workflows/fitboardd.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/fitboardd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: services/fitboardd/go.mod
+          cache-dependency-path: services/fitboardd/go.sum
+      - run: make check build

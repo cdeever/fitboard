@@ -15,5 +15,5 @@ A record is `Proposed` until the owner accepts it.
 
 | Record | Status | Date | In short |
 |---|---|---|---|
-| [ADR-0002](0002-activities-are-kept-in-sqlite.md) | Proposed | 2026-12-31 | activities are kept in SQLite, as a copy of Garmin's that can be thrown away |
-| [ADR-0001](0001-the-backend-is-one-go-program.md) | Proposed | 2026-12-31 | the backend is one Go program, which calls Garmin's API itself |
+| [ADR-0002](0002-activities-are-kept-in-sqlite.md) | Accepted | 2026-12-31 | activities are kept in SQLite, as a copy of Garmin's that can be thrown away |
+| [ADR-0001](0001-the-backend-is-one-go-program.md) | Accepted | 2026-12-31 | the backend is one Go program, which calls Garmin's API itself |

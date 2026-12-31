@@ -9,3 +9,5 @@
 *.db
 *.sqlite
 *.fit
+*.db-*
+bin/
