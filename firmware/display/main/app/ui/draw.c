@@ -147,21 +147,12 @@ void fb_format_miles(char *out, size_t size, float miles)
     }
 }
 
-void fb_format_as_of(char *out, size_t size, const fb_running_t *r, bool old)
+void fb_format_as_of(char *out, size_t size, const fb_running_t *r)
 {
-    static const char *const months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                                         "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
     fb_date_t d;
     int h, m;
     fb_running_read_at(r, &d, &h, &m);
-    int h12 = h % 12 == 0 ? 12 : h % 12;
-    const char *half = h < 12 ? "AM" : "PM";
-    if (old) {
-        // It may be days ago, so the time alone would mislead.
-        snprintf(out, size, "as of %s %d, %d:%02d %s", months[(d.month - 1) % 12], d.day, h12, m, half);
-    } else {
-        snprintf(out, size, "as of %d:%02d %s", h12, m, half);
-    }
+    snprintf(out, size, "as of %d/%d %02d:%02d", d.month, d.day, h, m);
 }
 
 static void draw_since(const band_t *band, const fb_running_t *r)
@@ -184,6 +175,40 @@ static void draw_since(const band_t *band, const fb_running_t *r)
     text(band, &fb_font_text, SINCE_X, 196, CENTER, LABEL, r->ever_ran ? "last run" : "yet");
 }
 
+static const char *const MONTHS[] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN",
+                                     "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"};
+
+static void draw_row(const band_t *band, int i, const char *label, const char *n, const char *unit)
+{
+    int y = MILES_TOP + i * MILES_STEP;
+    int unit_w = fb_text_width(&fb_font_text, unit);
+    text(band, &fb_font_text, MILES_LEFT, y, LEFT, LABEL, label);
+    text(band, &fb_font_text, RIGHT_EDGE, y, RIGHT, LABEL, unit);
+    // The numbers line up over "mi", and make room for a longer unit.
+    text(band, &fb_font_number, RIGHT_EDGE - (unit_w + 4 > 22 ? unit_w + 4 : 22), y, RIGHT, WHITE, n);
+}
+
+static void draw_month(const band_t *band, const fb_month_t *m)
+{
+    char n[16];
+    fb_format_miles(n, sizeof(n), m->miles);
+    const fb_font_t *font = &fb_font_medium;
+    if (strchr(n, ',') != NULL || fb_text_width(font, n) > SINCE_W) {
+        font = &fb_font_number;
+    }
+    text(band, font, SINCE_X, 103 + font->digit_height / 2, CENTER, WHITE, n);
+    text(band, &fb_font_text, SINCE_X, 176, CENTER, LABEL, "miles");
+
+    snprintf(n, sizeof(n), "%d", m->runs);
+    draw_row(band, 0, "RUNS", n, "");
+    fb_format_miles(n, sizeof(n), m->longest_mi);
+    draw_row(band, 1, "LONG", n, "mi"); // "LONGEST" leaves no room for 26.2
+    snprintf(n, sizeof(n), "%d", m->active);
+    draw_row(band, 2, "ACTIVE", n, m->active == 1 ? "day" : "days");
+    fb_format_miles(n, sizeof(n), m->year_mi);
+    draw_row(band, 3, "YEAR", n, "mi");
+}
+
 static void draw_miles(const band_t *band, const fb_running_t *r)
 {
     const struct {
@@ -192,11 +217,8 @@ static void draw_miles(const band_t *band, const fb_running_t *r)
     } rows[] = {{"TODAY", r->day_mi}, {"WEEK", r->week_mi}, {"MONTH", r->month_mi}, {"YEAR", r->year_mi}};
     for (int i = 0; i < 4; i++) {
         char n[16];
-        int y = MILES_TOP + i * MILES_STEP;
         fb_format_miles(n, sizeof(n), rows[i].miles);
-        text(band, &fb_font_text, MILES_LEFT, y, LEFT, LABEL, rows[i].label);
-        text(band, &fb_font_number, RIGHT_EDGE - 22, y, RIGHT, WHITE, n);
-        text(band, &fb_font_text, RIGHT_EDGE, y, RIGHT, LABEL, "mi");
+        draw_row(band, i, rows[i].label, n, "mi");
     }
 }
 
@@ -230,17 +252,22 @@ void fb_draw(const fb_view_t *view, int y0, int rows, uint16_t *pixels)
 
     const fb_running_t *r = &view->running;
     char line[48];
-    if (r->streak > 0) {
-        snprintf(line, sizeof(line), "%d-day streak", r->streak);
+    if (view->month != NULL) {
+        snprintf(line, sizeof(line), "%s %d", MONTHS[(view->month->month - 1) % 12], view->month->year);
+        text(&band, &fb_font_text, RIGHT_EDGE, HEAD_Y, RIGHT, WHITE, line);
+        draw_month(&band, view->month);
     } else {
-        snprintf(line, sizeof(line), "no streak");
+        if (r->streak > 0) {
+            snprintf(line, sizeof(line), "%d-day streak", r->streak);
+        } else {
+            snprintf(line, sizeof(line), "no streak");
+        }
+        text(&band, &fb_font_text, RIGHT_EDGE, HEAD_Y, RIGHT, r->streak > 0 ? WHITE : LABEL, line);
+        draw_since(&band, r);
+        draw_miles(&band, r);
     }
-    text(&band, &fb_font_text, RIGHT_EDGE, HEAD_Y, RIGHT, r->streak > 0 ? WHITE : LABEL, line);
-
-    draw_since(&band, r);
-    draw_miles(&band, r);
 
     bool old = fb_running_is_old(r, view->now);
-    fb_format_as_of(line, sizeof(line), r, old);
+    fb_format_as_of(line, sizeof(line), r);
     text(&band, &fb_font_text, MARGIN, FOOT_Y, LEFT, old ? AMBER : LABEL, line);
 }

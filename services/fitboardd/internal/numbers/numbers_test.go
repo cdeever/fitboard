@@ -97,3 +97,43 @@ func TestWhatHasNotHappenedIsNotCounted(t *testing.T) {
 	check(t, At([]garmin.Activity{ran("2027-01-09 08:00", 4)}, moment("2027-01-08 18:00", home)), Running{})
 	check(t, At(nil, moment("2027-01-08 18:00", home)), Running{})
 }
+
+func TestMonthsGoneBy(t *testing.T) {
+	a := []garmin.Activity{
+		ran("2025-12-31 23:00", 7), // another year's miles
+		ran("2026-01-05 08:00", 10),
+		ran("2026-11-01 08:00", 3), ran("2026-11-30 08:00", 5), ran("2026-11-30 18:00", 2),
+		did("cycling", "2026-11-12 08:00", 20, home), did("strength_training", "2026-11-30 12:00", 0, home),
+		ran("2026-12-31 08:00", 4),
+		ran("2027-01-31 08:00", 6), // this month, which is not one of them
+	}
+	// From a 31st: the month before has no such day.
+	got := Months(a, moment("2027-01-31 12:00", home), 13)
+	want := map[int]Month{
+		0:  {Miles: 4, Runs: 1, Longest: 4, Active: 1, Year: 24},
+		1:  {Miles: 10, Runs: 3, Longest: 5, Active: 3, Year: 20},
+		2:  {Year: 10},
+		11: {Miles: 10, Runs: 1, Longest: 10, Active: 1, Year: 10},
+		12: {Miles: 7, Runs: 1, Longest: 7, Active: 1, Year: 7},
+	}
+	for i, name := range []string{"2026-12", "2026-11", "2026-10", "2026-09", "2026-08", "2026-07", "2026-06",
+		"2026-05", "2026-04", "2026-03", "2026-02", "2026-01", "2025-12"} {
+		if g := got[i].First.Format("2006-01"); g != name {
+			t.Errorf("month %d is %s, want %s", i, g, name)
+		}
+		w, ok := want[i]
+		if !ok {
+			continue
+		}
+		g := got[i]
+		near := func(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+		if !near(g.Miles, w.Miles) || g.Runs != w.Runs || !near(g.Longest, w.Longest) || g.Active != w.Active || !near(g.Year, w.Year) {
+			t.Errorf("%s:\n got %+v\nwant %+v", name, g, w)
+		}
+		// It agrees with the running screen's, at its last minute.
+		at := At(a, time.Date(g.First.Year(), g.First.Month()+1, 1, 0, 0, 0, 0, home).Add(-time.Minute))
+		if !near(at.Month, g.Miles) || !near(at.Year, g.Year) {
+			t.Errorf("%s: the running screen said %v and %v", name, at.Month, at.Year)
+		}
+	}
+}

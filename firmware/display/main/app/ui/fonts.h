@@ -21,5 +21,6 @@ typedef struct {
 
 extern const fb_font_t fb_font_huge;   // digits and '-'
 extern const fb_font_t fb_font_large;  // digits and '-'
+extern const fb_font_t fb_font_medium; // digits and '.'
 extern const fb_font_t fb_font_number; // digits, all one width, and ".,-"
 extern const fb_font_t fb_font_text;   // printable ASCII

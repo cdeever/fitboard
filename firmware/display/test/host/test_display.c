@@ -4,10 +4,13 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "awake.h"
 #include "cJSON.h"
 #include "draw.h"
 #include "event_format.h"
 #include "running.h"
+#include "swipe.h"
+#include "touch_map.h"
 
 static int checks, failures;
 
@@ -135,14 +138,14 @@ static void test_words(void)
 
     fb_running_t r;
     CHECK(parse(EXAMPLE, &r));
-    fb_format_as_of(s, sizeof(s), &r, false);
-    check_text(__LINE__, s, "as of 8:45 AM");
+    fb_format_as_of(s, sizeof(s), &r);
+    check_text(__LINE__, s, "as of 1/9 08:45");
     CHECK(parse_with("T08:45:12", "T00:05:00", &r));
-    fb_format_as_of(s, sizeof(s), &r, false);
-    check_text(__LINE__, s, "as of 12:05 AM");
+    fb_format_as_of(s, sizeof(s), &r);
+    check_text(__LINE__, s, "as of 1/9 00:05");
     CHECK(parse_with("2027-01-09T08:45:12", "2026-12-31T12:00:00", &r));
-    fb_format_as_of(s, sizeof(s), &r, true);
-    check_text(__LINE__, s, "as of Dec 31, 12:00 PM");
+    fb_format_as_of(s, sizeof(s), &r);
+    check_text(__LINE__, s, "as of 12/31 12:00");
 }
 
 static uint16_t frame[FB_SCREEN_W * FB_SCREEN_H];
@@ -196,7 +199,7 @@ static void test_draw(void)
     // The longest foot, and the longest mark beside it.
     CHECK(parse_with("2027-01-09T08:45:12", "2026-11-28T10:58:00", &v.running));
     char s[48];
-    fb_format_as_of(s, sizeof(s), &v.running, true);
+    fb_format_as_of(s, sizeof(s), &v.running);
     CHECK(14 + fb_text_width(&fb_font_text, s) + 10 < FB_SCREEN_W - 30 - fb_text_width(&fb_font_text, "no broker"));
     // A label and the widest miles beside it, with room between: the most
     // anyone runs in a month, and in a year.
@@ -230,6 +233,197 @@ static void test_events(void)
     cJSON *json = cJSON_Parse(line);
     CHECK(json != NULL);
     cJSON_Delete(json);
+}
+
+static void test_new_run(void)
+{
+    fb_running_t before, now;
+    CHECK(parse_with("\"days_since\":0", "\"days_since\":3", &before));
+    now = before;
+    CHECK(!fb_running_has_new_run(&before, &now)); // the same again
+    now.days_since = 0, now.year_mi += 3.1f;
+    CHECK(fb_running_has_new_run(&before, &now));
+    now = before, now.days_since = 0; // on a treadmill that gave no distance
+    CHECK(fb_running_has_new_run(&before, &now));
+    now = before, now.days_since = 1; // yesterday's, from a watch that synced late
+    CHECK(fb_running_has_new_run(&before, &now));
+
+    // The second in a day.
+    CHECK(parse(EXAMPLE, &before));
+    now = before, now.day_mi += 2, now.year_mi += 2;
+    CHECK(fb_running_has_new_run(&before, &now));
+
+    // Midnight, and the year's.
+    now = before, now.days_since = 1, now.day_mi = 0, now.date.day++;
+    CHECK(!fb_running_has_new_run(&before, &now));
+    now.date.year++, now.year_mi = 0;
+    CHECK(!fb_running_has_new_run(&before, &now));
+    // One taken away in Garmin Connect.
+    now = before, now.days_since = 4, now.year_mi -= 3;
+    CHECK(!fb_running_has_new_run(&before, &now));
+
+    now = before, before.ever_ran = false, before.year_mi = 0;
+    CHECK(fb_running_has_new_run(&before, &now)); // the first ever
+    CHECK(!fb_running_has_new_run(&before, &before));
+}
+
+static void test_awake(void)
+{
+    const int64_t five = 5 * 60 * 1000;
+    fb_awake_t a;
+    int64_t t = 1000;
+    fb_awake_init(&a, five, t);
+    CHECK(!fb_awake_tick(&a, t));
+    fb_awake_link(&a, true, t);
+    CHECK(!fb_awake_tick(&a, t += 10 * five)); // no numbers yet
+    fb_awake_numbers(&a, false, t);
+    CHECK(!fb_awake_tick(&a, t + five - 1));
+    CHECK(fb_awake_tick(&a, t += five));
+
+    // Numbers without a new run, as at midnight, leave it dark.
+    fb_awake_numbers(&a, false, t);
+    CHECK(fb_awake_tick(&a, t));
+
+    // One reading is noise; two in a row are a finger.
+    fb_awake_touch(&a, true, t);
+    fb_awake_touch(&a, false, t += 20);
+    fb_awake_touch(&a, true, t += 20);
+    CHECK(fb_awake_tick(&a, t));
+    fb_awake_touch(&a, true, t += 20);
+    CHECK(!fb_awake_tick(&a, t));
+    fb_awake_touch(&a, false, t);
+    CHECK(!fb_awake_tick(&a, t + five - 1));
+    // A touch on a lit screen starts the wait again.
+    t += five - 1000;
+    fb_awake_touch(&a, true, t);
+    fb_awake_touch(&a, true, t);
+    fb_awake_touch(&a, false, t);
+    CHECK(!fb_awake_tick(&a, t + five - 1));
+    CHECK(fb_awake_tick(&a, t += five));
+
+    fb_awake_numbers(&a, true, t);
+    CHECK(!fb_awake_tick(&a, t));
+    CHECK(fb_awake_tick(&a, t += five));
+
+    // A moment without the broker does not light it, however often it is
+    // told. A minute does, and it stays lit until five minutes after.
+    fb_awake_link(&a, false, t);
+    CHECK(fb_awake_tick(&a, t += FB_LOST_FOR_MS - 1));
+    fb_awake_link(&a, true, t);
+    CHECK(fb_awake_tick(&a, t += FB_LOST_FOR_MS));
+    fb_awake_link(&a, false, t);
+    fb_awake_link(&a, false, t += FB_LOST_FOR_MS / 2);
+    CHECK(fb_awake_tick(&a, t));
+    fb_awake_link(&a, false, t += FB_LOST_FOR_MS / 2);
+    CHECK(!fb_awake_tick(&a, t));
+    CHECK(!fb_awake_tick(&a, t += 10 * five));
+    fb_awake_link(&a, true, t);
+    CHECK(!fb_awake_tick(&a, t + five - 1));
+    CHECK(fb_awake_tick(&a, t + five));
+}
+
+#define MONTH_JSON "{\"month\":\"2026-11\",\"miles\":42.7,\"runs\":9,\"longest\":8.1,\"active\":17,\"year\":296.31}"
+
+static bool parse_months(const char *list, fb_months_t *m)
+{
+    static char json[8192];
+    snprintf(json, sizeof(json), "{\"months\":%s}", list);
+    return fb_months_parse(json, strlen(json), m);
+}
+
+static void test_months(void)
+{
+    static fb_months_t m;
+    CHECK(parse_months("[" MONTH_JSON "]", &m) && m.count == 1);
+    const fb_month_t *n = &m.months[0];
+    CHECK(n->year == 2026 && n->month == 11 && n->miles == 42.7f && n->runs == 9);
+    CHECK(n->longest_mi == 8.1f && n->active == 17 && n->year_mi == 296.31f);
+    CHECK(parse_months("[]", &m) && m.count == 0);
+
+    // Thirty: the first twenty-four are kept.
+    static char list[8000] = "[" MONTH_JSON;
+    for (int i = 1; i < 30; i++) {
+        strcat(list, "," MONTH_JSON);
+    }
+    strcat(list, "]");
+    CHECK(parse_months(list, &m) && m.count == FB_MONTHS_MAX);
+
+    // One bad month refuses them all, and what was there stays.
+    m.count = 7;
+    CHECK(!parse_months("[" MONTH_JSON ",{\"month\":\"2026-10\"}]", &m) && m.count == 7);
+    CHECK(!parse_months("[" MONTH_JSON ",{\"month\":\"2026-13\",\"miles\":1,\"runs\":1,\"longest\":1,\"active\":1,\"year\":1}]", &m));
+    CHECK(!parse_months("[3]", &m) && !parse_months("{}", &m) && !parse_months("null", &m) && m.count == 7);
+    CHECK(!fb_months_parse("", 0, &m));
+
+    // Drawn at its widest, nothing runs into anything else.
+    fb_month_t widest = {2026, 11, 888, 88.8f, 8888, 88, 30};
+    fb_view_t v = {.has_running = true, .month = &widest, .link = FB_LINK_NO_BROKER};
+    CHECK(parse(EXAMPLE, &v.running));
+    static const float miles[] = {8.8f, 88.8f, 888, 8888};
+    for (size_t i = 0; i < sizeof(miles) / sizeof(miles[0]); i++) {
+        widest.miles = miles[i];
+        draw_frame(&v);
+        CHECK(lit(20, 70, 130, 140));
+        CHECK(!lit(0, 0, 8, FB_SCREEN_H) && !lit(138, 42, 150, 204) && !lit(FB_SCREEN_W - 8, 0, FB_SCREEN_W, FB_SCREEN_H));
+    }
+    int right = FB_SCREEN_W - 14;
+    int text_mi = 152 + fb_text_width(&fb_font_text, "LONG");
+    CHECK(text_mi + 4 <= right - 22 - fb_text_width(&fb_font_number, "26.2"));
+    int days = 152 + fb_text_width(&fb_font_text, "ACTIVE");
+    CHECK(days + 8 <= right - 4 - fb_text_width(&fb_font_text, "days") - fb_text_width(&fb_font_number, "31"));
+}
+
+// drag moves a finger from one place to another in steps of 20 ms, and
+// returns what the swipes in it add up to. every: only each such reading is
+// felt, as when a finger moves fast.
+static int drag(fb_swipe_t *s, int x0, int y0, int x1, int y1, int ms, int every, bool dark, int64_t *t)
+{
+    int sum = 0, steps = ms / 20;
+    for (int i = 0; i <= steps; i++, *t += 20) {
+        sum += fb_swipe_reading(s, i % every == 0, x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps, dark, *t);
+    }
+    return sum;
+}
+
+static void lift(fb_swipe_t *s, int64_t *t)
+{
+    for (int i = 0; i < 10; i++, *t += 20) {
+        CHECK(fb_swipe_reading(s, false, 0, 0, false, *t) == 0);
+    }
+}
+
+static void test_swipe(void)
+{
+    fb_swipe_t s = {0};
+    int64_t t = 5000;
+    CHECK(drag(&s, 250, 120, 80, 130, 300, 1, false, &t) == -1); // one, however far
+    lift(&s, &t);
+    CHECK(drag(&s, 80, 120, 250, 110, 300, 1, false, &t) == 1);
+    lift(&s, &t);
+    CHECK(drag(&s, 250, 120, 80, 120, 160, 4, false, &t) == -1); // losing contact on the way
+    lift(&s, &t);
+    CHECK(drag(&s, 160, 120, 165, 118, 200, 1, false, &t) == 0); // a tap
+    lift(&s, &t);
+    CHECK(drag(&s, 160, 40, 90, 200, 300, 1, false, &t) == 0); // more down than across
+    lift(&s, &t);
+    CHECK(drag(&s, 250, 120, 80, 120, 4000, 1, false, &t) == 0); // resting and drifting
+    lift(&s, &t);
+    // The touch that wakes it, still moving once it is lit.
+    CHECK(drag(&s, 280, 120, 260, 120, 60, 1, true, &t) == 0);
+    CHECK(drag(&s, 260, 120, 80, 120, 200, 1, false, &t) == 0);
+    lift(&s, &t);
+    CHECK(drag(&s, 250, 120, 80, 120, 200, 1, false, &t) == -1);
+}
+
+static void test_touch_map(void)
+{
+    // The board's own calibration: across is the second reading, backwards.
+    const fb_touch_cal_t cal = {240, 3800, 200, 3700, true, true, true};
+    int x, y;
+    fb_touch_map(&cal, 200, 240, &x, &y);
+    CHECK(x == FB_SCREEN_W - 1 && y == FB_SCREEN_H - 1);
+    fb_touch_map(&cal, 4095, 4095, &x, &y);
+    CHECK(x == 0 && y == 0);
 }
 
 static int write_bmp(const char *dir, const char *name)
@@ -270,16 +464,21 @@ static int pictures(const char *dir)
     rest.days_since = 1, rest.day_mi = 0, rest.week_mi = 9.3f, rest.year_mi = 312.4f, rest.month_mi = 27.8f;
     long_ago.days_since = 12, long_ago.day_mi = long_ago.week_mi = 0, long_ago.streak = 0;
     long_ago.month_mi = 4.2f, long_ago.year_mi = 1043;
+    const fb_month_t nov = {2026, 11, 42.7f, 8.1f, 296.3f, 9, 17}, big = {2026, 10, 131, 26.2f, 1254, 21, 31};
+    const fb_month_t none = {2026, 2, 0, 0, 11.2f, 0, 1};
     const struct {
         const char *name;
         fb_view_t view;
     } shots[] = {
-        {"1-ran-today", {true, r, FB_LINK_UP, r.read}},
-        {"2-day-after", {true, rest, FB_LINK_UP, r.read}},
-        {"3-long-ago", {true, long_ago, FB_LINK_UP, r.read}},
-        {"4-old-no-broker", {true, rest, FB_LINK_NO_BROKER, r.read + 7200}},
-        {"5-no-runs-yet", {true, never, FB_LINK_UP, r.read}},
+        {"1-ran-today", {true, r, NULL, FB_LINK_UP, r.read}},
+        {"2-day-after", {true, rest, NULL, FB_LINK_UP, r.read}},
+        {"3-long-ago", {true, long_ago, NULL, FB_LINK_UP, r.read}},
+        {"4-old-no-broker", {true, rest, NULL, FB_LINK_NO_BROKER, r.read + 7200}},
+        {"5-no-runs-yet", {true, never, NULL, FB_LINK_UP, r.read}},
         {"6-waiting-no-wifi", {.link = FB_LINK_NO_WIFI}},
+        {"7-a-month", {true, r, &nov, FB_LINK_UP, r.read}},
+        {"8-a-big-month", {true, r, &big, FB_LINK_UP, r.read}},
+        {"9-an-empty-month", {true, r, &none, FB_LINK_UP, r.read}},
     };
     int failed = 0;
     for (size_t i = 0; i < sizeof(shots) / sizeof(shots[0]); i++) {
@@ -299,6 +498,11 @@ int main(int argc, char **argv)
     test_words();
     test_draw();
     test_events();
+    test_new_run();
+    test_awake();
+    test_months();
+    test_swipe();
+    test_touch_map();
     printf("%d checks, %d failed\n", checks, failures);
     return failures != 0;
 }

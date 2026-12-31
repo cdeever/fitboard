@@ -27,3 +27,9 @@ uint16_t *fb_panel_band(void);
 esp_err_t fb_panel_push(int y, int rows);
 
 void fb_panel_light(void);
+
+// fb_panel_sleep turns the backlight off and puts the panel to sleep.
+// fb_panel_wake wakes the panel, still dark, to be drawn and then lit with
+// fb_panel_light. Each takes the panel's 120 ms to settle.
+void fb_panel_sleep(void);
+void fb_panel_wake(void);

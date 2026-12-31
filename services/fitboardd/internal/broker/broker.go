@@ -1,4 +1,4 @@
-// Package broker sends the display's message to the MQTT broker. It is the
+// Package broker sends the display's messages to the MQTT broker. It is the
 // only package that speaks MQTT.
 package broker
 
@@ -24,7 +24,9 @@ type Settings struct {
 	Username     string
 	PasswordFile string
 	CAFile       string // the root the broker's certificate chains to
-	Topic        string
+	// Topic is the running screen's message. The months' is beside it, with
+	// "-months" after its name (ADR-0006).
+	Topic string
 }
 
 // FromEnv reads the settings. It returns nil when FB_MQTT_ADDRESS is unset:
@@ -102,18 +104,26 @@ func Dial(s *Settings, connected func(), log *slog.Logger) (*Client, error) {
 	return c, nil
 }
 
-// Send publishes payload, retained, and waits for the broker to have it. With
-// no connection it sends nothing and returns false: a message queued now
-// would be old by the time it went.
-func (c *Client) Send(payload []byte) (bool, error) {
+// Send publishes the two messages, retained, and waits for the broker to have
+// them. With no connection it sends nothing and returns false: a message
+// queued now would be old by the time it went.
+func (c *Client) Send(running, months []byte) (bool, error) {
 	if !c.mqtt.IsConnectionOpen() {
 		return false, nil
 	}
-	t := c.mqtt.Publish(c.topic, 1, true, payload)
-	if !t.WaitTimeout(answerWithin) {
-		return false, errors.New("the broker did not answer")
+	for _, m := range []struct {
+		topic   string
+		payload []byte
+	}{{c.topic, running}, {c.topic + "-months", months}} {
+		t := c.mqtt.Publish(m.topic, 1, true, m.payload)
+		if !t.WaitTimeout(answerWithin) {
+			return false, errors.New("the broker did not answer")
+		}
+		if t.Error() != nil {
+			return false, t.Error()
+		}
 	}
-	return t.Error() == nil, t.Error()
+	return true, nil
 }
 
 // Close ends the connection.

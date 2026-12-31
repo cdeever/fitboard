@@ -15,6 +15,8 @@ A record is `Proposed` until the owner accepts it.
 
 | Record | Status | Date | In short |
 |---|---|---|---|
+| [ADR-0006](0006-past-months-by-swiping.md) | Accepted | 2026-12-31 | a swipe shows a past month's summary; twenty-four are sent together |
+| [ADR-0005](0005-the-display-sleeps-until-touched.md) | Accepted | 2026-12-31 | the display goes dark after five minutes; a touch, a new run or a lost connection lights it |
 | [ADR-0004](0004-the-display-starts-from-the-cover-screen.md) | Accepted | 2026-12-31 | the display's firmware starts as a copy of EdS's cover screen |
 | [ADR-0003](0003-one-retained-message-per-screen.md) | Accepted | 2026-12-31 | each screen is one retained MQTT message, named for the screen |
 | [ADR-0002](0002-activities-are-kept-in-sqlite.md) | Accepted | 2026-12-31 | activities are kept in SQLite, as a copy of Garmin's that can be thrown away |

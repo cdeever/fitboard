@@ -43,6 +43,25 @@ func TestTheMessage(t *testing.T) {
 	}
 }
 
+func TestTheMonthsMessage(t *testing.T) {
+	got, err := Months([]numbers.Month{
+		{First: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), Miles: 42.704, Runs: 9, Longest: 8.1, Active: 17, Year: 296.306},
+	})
+	want := `{"months":[{"month":"2026-12","miles":42.7,"runs":9,"longest":8.1,"active":17,"year":296.31}]}`
+	if err != nil || string(got) != want {
+		t.Errorf("got  %s (%v)\nwant %s", got, err, want)
+	}
+
+	// The display takes 4 KB: as many as are sent, at their longest, fit.
+	full := make([]numbers.Month, monthsBack)
+	for i := range full {
+		full[i] = numbers.Month{First: time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC), Miles: 9999.99, Runs: 999, Longest: 999.99, Active: 31, Year: 99999.99}
+	}
+	if got, _ := Months(full); len(got) > 4096 {
+		t.Errorf("%d bytes", len(got))
+	}
+}
+
 func TestTheDayIsNotAlways24Hours(t *testing.T) {
 	l := eastern(t)
 	for _, c := range []struct {
@@ -74,7 +93,7 @@ func (f *fake) LastRead(context.Context) (time.Time, error) {
 	return f.read, nil
 }
 
-func (f *fake) Send(p []byte) (bool, error) {
+func (f *fake) Send(p, _ []byte) (bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.down || f.err != nil {

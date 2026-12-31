@@ -121,6 +121,45 @@ bool fb_running_parse(const char *json, size_t len, fb_running_t *out)
     return ok;
 }
 
+static bool parse_month(const cJSON *v, fb_month_t *out)
+{
+    const cJSON *name = cJSON_GetObjectItemCaseSensitive(v, "month");
+    int end = 0;
+    return cJSON_IsString(name) &&
+           sscanf(name->valuestring, "%4d-%2d%n", &out->year, &out->month, &end) == 2 &&
+           end == 7 && name->valuestring[end] == '\0' &&
+           date_is_real((fb_date_t){out->year, out->month, 1}) &&
+           parse_miles(v, "miles", &out->miles) && parse_miles(v, "longest", &out->longest_mi) &&
+           parse_miles(v, "year", &out->year_mi) &&
+           parse_count(cJSON_GetObjectItemCaseSensitive(v, "runs"), &out->runs) &&
+           parse_count(cJSON_GetObjectItemCaseSensitive(v, "active"), &out->active);
+}
+
+bool fb_months_parse(const char *json, size_t len, fb_months_t *out)
+{
+    cJSON *root = cJSON_ParseWithLength(json, len);
+    const cJSON *list = cJSON_GetObjectItemCaseSensitive(root, "months");
+    // Checked whole before any of it is kept, without a second copy.
+    bool ok = cJSON_IsArray(list);
+    const cJSON *v;
+    fb_month_t m;
+    cJSON_ArrayForEach(v, list)
+    {
+        ok = ok && parse_month(v, &m);
+    }
+    if (ok) {
+        out->count = 0;
+        cJSON_ArrayForEach(v, list)
+        {
+            if (out->count < FB_MONTHS_MAX) {
+                parse_month(v, &out->months[out->count++]);
+            }
+        }
+    }
+    cJSON_Delete(root);
+    return ok;
+}
+
 bool fb_running_is_old(const fb_running_t *r, int64_t now)
 {
     int64_t began = days_from_date(r->date) * DAY_S - r->read_offset;
@@ -130,6 +169,16 @@ bool fb_running_is_old(const fb_running_t *r, int64_t now)
         return true; // the day is over, and midnight's message did not come
     }
     return now - r->read > FB_OLD_AFTER_S;
+}
+
+bool fb_running_has_new_run(const fb_running_t *before, const fb_running_t *now)
+{
+    if (!now->ever_ran) {
+        return false;
+    }
+    return !before->ever_ran || now->days_since < before->days_since ||
+           // Miles come in hundredths.
+           (now->date.year == before->date.year && now->year_mi > before->year_mi + 0.005f);
 }
 
 void fb_running_read_at(const fb_running_t *r, fb_date_t *date, int *hour, int *minute)
