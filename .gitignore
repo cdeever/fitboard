@@ -1,0 +1,10 @@
+# Secrets and personal data are never committed
+.env
+*.env
+*.tfvars
+*.tfstate
+*.tfstate.*
+.terraform/
+*.db
+*.sqlite
+*.fit
