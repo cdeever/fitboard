@@ -1,0 +1,304 @@
+// Host tests for what the display reads and draws. With --pictures DIR it
+// saves the screens as BMP files instead.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "cJSON.h"
+#include "draw.h"
+#include "event_format.h"
+#include "running.h"
+
+static int checks, failures;
+
+#define CHECK(what)                                              \
+    do {                                                         \
+        checks++;                                                \
+        if (!(what)) {                                           \
+            failures++;                                          \
+            printf("%s:%d: %s\n", __FILE__, __LINE__, #what);    \
+        }                                                        \
+    } while (0)
+
+static void check_text(int line, const char *got, const char *want)
+{
+    checks++;
+    if (strcmp(got, want) != 0) {
+        failures++;
+        printf("%s:%d: got \"%s\", want \"%s\"\n", __FILE__, line, got, want);
+    }
+}
+
+// The example in ADR-0003.
+#define EXAMPLE                                                                         \
+    "{\"date\":\"2027-01-09\",\"miles\":{\"day\":3.11,\"week\":12.4,\"month\":21.75,"   \
+    "\"year\":21.75},\"days_since\":0,\"streak\":5,\"read\":\"2027-01-09T08:45:12-05:00\"}"
+#define EXAMPLE_READ 1799502312LL
+
+static bool parse(const char *json, fb_running_t *r)
+{
+    return fb_running_parse(json, strlen(json), r);
+}
+
+// parse_with reads the example with one piece of it changed.
+static bool parse_with(const char *from, const char *to, fb_running_t *r)
+{
+    char json[512];
+    const char *at = strstr(EXAMPLE, from);
+    if (at == NULL) {
+        printf("the example has no %s\n", from);
+        exit(2);
+    }
+    snprintf(json, sizeof(json), "%.*s%s%s", (int)(at - EXAMPLE), EXAMPLE, to, at + strlen(from));
+    return parse(json, r);
+}
+
+static void test_parse(void)
+{
+    fb_running_t r = {0};
+    CHECK(parse(EXAMPLE, &r));
+    CHECK(r.date.year == 2027 && r.date.month == 1 && r.date.day == 9);
+    CHECK(r.day_mi == 3.11f && r.week_mi == 12.4f && r.month_mi == 21.75f && r.year_mi == 21.75f);
+    CHECK(r.ever_ran && r.days_since == 0 && r.streak == 5);
+    CHECK(r.read == EXAMPLE_READ && r.read_offset == -5 * 3600);
+
+    CHECK(parse_with("\"days_since\":0", "\"days_since\":null", &r) && !r.ever_ran);
+    CHECK(parse_with("\"streak\"", "\"goal\":[1],\"streak\"", &r)); // one it does not know
+    CHECK(parse_with("08:45:12-05:00", "13:45:12Z", &r) && r.read == EXAMPLE_READ && r.read_offset == 0);
+    CHECK(parse_with("08:45:12-05:00", "19:15:12+05:30", &r) && r.read == EXAMPLE_READ);
+    CHECK(parse_with("2027-01-09\",", "2028-02-29\",", &r));
+
+    // What is not whole is refused, and changes nothing.
+    static const char *const bad[][2] = {
+        {"\"days_since\":0,", ""}, {"\"days_since\":0", "\"days_since\":-1"},
+        {"\"days_since\":0", "\"days_since\":1.5"}, {"\"day\":3.11,", ""},
+        {"\"day\":3.11", "\"day\":\"3.11\""}, {"\"day\":3.11", "\"day\":-1"},
+        {"\"day\":3.11", "\"day\":1e30"}, {"\"streak\":5,", ""},
+        {"2027-01-09\",", "2027-02-29\","}, {"2027-01-09\",", "2027-1-9\","},
+        {"2027-01-09\",", "2027-01-09x\","}, {"-05:00", ""}, {"-05:00", "-0500"},
+        {"-05:00", "-05:00x"}, {"08:45:12", "25:45:12"}, {"\"miles\":{", "\"miles\":3,\"x\":{"},
+    };
+    for (size_t i = 0; i < sizeof(bad) / sizeof(bad[0]); i++) {
+        fb_running_t kept = {.streak = 77};
+        checks++;
+        if (parse_with(bad[i][0], bad[i][1], &kept) || kept.streak != 77) {
+            failures++;
+            printf("accepted, or changed something: %s -> %s\n", bad[i][0], bad[i][1]);
+        }
+    }
+    // Cut short anywhere, and with no terminator to run to.
+    for (size_t n = 0; n < strlen(EXAMPLE); n++) {
+        char *cut = malloc(n + 1);
+        memcpy(cut, EXAMPLE, n);
+        CHECK(!fb_running_parse(cut, n, &r));
+        free(cut);
+    }
+}
+
+static void test_old(void)
+{
+    fb_running_t r;
+    CHECK(parse(EXAMPLE, &r));
+    CHECK(!fb_running_is_old(&r, EXAMPLE_READ));
+    CHECK(!fb_running_is_old(&r, EXAMPLE_READ + 3600));
+    CHECK(fb_running_is_old(&r, EXAMPLE_READ + 3601));
+    CHECK(!fb_running_is_old(&r, 0)); // read during its day: all that can be said
+
+    // Read at 23:50 and still for that day: old a minute after midnight,
+    // though it was read ten minutes ago.
+    CHECK(parse_with("T08:45:12", "T23:50:00", &r));
+    CHECK(!fb_running_is_old(&r, r.read + 600 + 59));
+    CHECK(fb_running_is_old(&r, r.read + 600 + 60));
+
+    // Midnight's own message: for the new day, last read ten minutes before.
+    CHECK(parse_with("2027-01-09T08:45:12", "2027-01-08T23:50:00", &r));
+    CHECK(!fb_running_is_old(&r, 0));
+    CHECK(!fb_running_is_old(&r, r.read + 600));
+
+    // Garmin out of reach since the afternoon: old even with no clock.
+    CHECK(parse_with("2027-01-09T08:45:12", "2027-01-08T15:00:00", &r));
+    CHECK(fb_running_is_old(&r, 0));
+}
+
+static void test_words(void)
+{
+    static const struct {
+        float miles;
+        const char *want;
+    } miles[] = {{0, "0.0"}, {3.11f, "3.1"}, {8.25f, "8.3"}, {99.94f, "99.9"}, {99.96f, "100"},
+                 {315.5f, "316"}, {999.6f, "1,000"}, {1234.5f, "1,235"}, {99999, "99,999"}};
+    char s[48];
+    for (size_t i = 0; i < sizeof(miles) / sizeof(miles[0]); i++) {
+        fb_format_miles(s, sizeof(s), miles[i].miles);
+        check_text(__LINE__, s, miles[i].want);
+    }
+
+    fb_running_t r;
+    CHECK(parse(EXAMPLE, &r));
+    fb_format_as_of(s, sizeof(s), &r, false);
+    check_text(__LINE__, s, "as of 8:45 AM");
+    CHECK(parse_with("T08:45:12", "T00:05:00", &r));
+    fb_format_as_of(s, sizeof(s), &r, false);
+    check_text(__LINE__, s, "as of 12:05 AM");
+    CHECK(parse_with("2027-01-09T08:45:12", "2026-12-31T12:00:00", &r));
+    fb_format_as_of(s, sizeof(s), &r, true);
+    check_text(__LINE__, s, "as of Dec 31, 12:00 PM");
+}
+
+static uint16_t frame[FB_SCREEN_W * FB_SCREEN_H];
+
+static void draw_frame(const fb_view_t *view)
+{
+    for (int y = 0; y < FB_SCREEN_H; y += FB_BAND_ROWS) {
+        fb_draw(view, y, FB_BAND_ROWS, frame + y * FB_SCREEN_W);
+    }
+}
+
+// lit says whether anything but the ground is in a box of the screen.
+static bool lit(int x0, int y0, int x1, int y1)
+{
+    for (int y = y0; y < y1; y++) {
+        for (int x = x0; x < x1; x++) {
+            if (frame[y * FB_SCREEN_W + x] != frame[0]) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static void test_draw(void)
+{
+    fb_view_t v = {.has_running = true};
+    CHECK(parse(EXAMPLE, &v.running));
+
+    // The bands join up: the same screen, whatever they are cut into.
+    static uint16_t whole[FB_SCREEN_W * FB_SCREEN_H];
+    fb_draw(&v, 0, FB_SCREEN_H, whole);
+    draw_frame(&v);
+    CHECK(memcmp(whole, frame, sizeof(frame)) == 0);
+
+    // The widest there can be, and nothing runs into anything else.
+    v.running.day_mi = v.running.week_mi = v.running.month_mi = v.running.year_mi = 88888;
+    v.running.streak = 88888;
+    v.link = FB_LINK_NO_BROKER;
+    v.now = v.running.read + 90 * 86400;
+    static const int since[] = {8, 88, 888, 8888, 88888};
+    for (size_t i = 0; i < sizeof(since) / sizeof(since[0]); i++) {
+        v.running.days_since = since[i];
+        draw_frame(&v);
+        CHECK(lit(20, 60, 130, 150));
+        CHECK(!lit(0, 0, 8, FB_SCREEN_H) && !lit(FB_SCREEN_W - 8, 0, FB_SCREEN_W, FB_SCREEN_H)); // sides
+        CHECK(!lit(138, 42, 150, 204)); // between the days and the miles
+        CHECK(!lit(0, 154, 156, 160));  // between the number and its words
+        CHECK(!lit(0, 0, FB_SCREEN_W, 8) && !lit(0, 233, FB_SCREEN_W, FB_SCREEN_H));
+    }
+    // The longest foot, and the longest mark beside it.
+    CHECK(parse_with("2027-01-09T08:45:12", "2026-11-28T10:58:00", &v.running));
+    char s[48];
+    fb_format_as_of(s, sizeof(s), &v.running, true);
+    CHECK(14 + fb_text_width(&fb_font_text, s) + 10 < FB_SCREEN_W - 30 - fb_text_width(&fb_font_text, "no broker"));
+    // A label and the widest miles beside it, with room between: the most
+    // anyone runs in a month, and in a year.
+    int miles_right = FB_SCREEN_W - 14 - 22;
+    CHECK(152 + fb_text_width(&fb_font_text, "MONTH") + 12 <= miles_right - fb_text_width(&fb_font_number, "88.8"));
+    CHECK(152 + fb_text_width(&fb_font_text, "MONTH") + 12 <= miles_right - fb_text_width(&fb_font_number, "888"));
+    CHECK(152 + fb_text_width(&fb_font_text, "YEAR") + 4 <= miles_right - fb_text_width(&fb_font_number, "8,888"));
+
+    // With the link up, no mark; before a message, no numbers.
+    v = (fb_view_t){.link = FB_LINK_UP};
+    draw_frame(&v);
+    CHECK(!lit(0, 208, FB_SCREEN_W, FB_SCREEN_H));
+    CHECK(!lit(0, 42, FB_SCREEN_W, 108));
+}
+
+static void test_events(void)
+{
+    char line[FB_EVENT_LINE_LEN];
+    CHECK(fb_event_format(line, sizeof(line), FB_EVENT_WARN, "running.rejected", "a \"quoted\"\n reason", 5, 2,
+                          "\"bytes\":9") == strlen(line));
+    check_text(__LINE__, line,
+               "{\"level\":\"warn\",\"event\":\"running.rejected\",\"msg\":\"a \\\"quoted\\\"\\u000a reason\","
+               "\"uptime_ms\":5,\"dropped\":2,\"bytes\":9}");
+    CHECK(fb_event_format(line, 16, FB_EVENT_INFO, "system.boot", "Started", 0, 0, NULL) == 0);
+
+    // However long the message, the line is whole JSON.
+    char longest[600];
+    memset(longest, '"', sizeof(longest) - 1);
+    longest[sizeof(longest) - 1] = '\0';
+    CHECK(fb_event_format(line, sizeof(line), FB_EVENT_INFO, "e", longest, 0, 0, NULL) > 0);
+    cJSON *json = cJSON_Parse(line);
+    CHECK(json != NULL);
+    cJSON_Delete(json);
+}
+
+static int write_bmp(const char *dir, const char *name)
+{
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s.bmp", dir, name);
+    FILE *f = fopen(path, "wb");
+    if (f == NULL) {
+        perror(path);
+        return 1;
+    }
+    uint32_t size = 54 + FB_SCREEN_W * FB_SCREEN_H * 3;
+    uint8_t h[54] = {'B', 'M', (uint8_t)size, (uint8_t)(size >> 8), (uint8_t)(size >> 16)};
+    h[10] = 54, h[14] = 40, h[26] = 1, h[28] = 24;
+    h[18] = (uint8_t)FB_SCREEN_W, h[19] = (uint8_t)(FB_SCREEN_W >> 8), h[22] = (uint8_t)FB_SCREEN_H;
+    fwrite(h, 1, sizeof(h), f);
+    for (int y = FB_SCREEN_H - 1; y >= 0; y--) {
+        for (int x = 0; x < FB_SCREEN_W; x++) {
+            uint16_t p = frame[y * FB_SCREEN_W + x];
+            int r = p >> 11, g = (p >> 5) & 0x3F, b = p & 0x1F;
+            uint8_t bgr[3] = {(uint8_t)(b << 3 | b >> 2), (uint8_t)(g << 2 | g >> 4), (uint8_t)(r << 3 | r >> 2)};
+            fwrite(bgr, 1, 3, f);
+        }
+    }
+    fclose(f);
+    printf("wrote %s\n", path);
+    return 0;
+}
+
+static int pictures(const char *dir)
+{
+    // Made-up numbers: the repository is public.
+    fb_running_t r;
+    if (!parse(EXAMPLE, &r)) {
+        return 1;
+    }
+    fb_running_t rest = r, long_ago = r, never = {.date = r.date, .read = r.read, .read_offset = r.read_offset};
+    rest.days_since = 1, rest.day_mi = 0, rest.week_mi = 9.3f, rest.year_mi = 312.4f, rest.month_mi = 27.8f;
+    long_ago.days_since = 12, long_ago.day_mi = long_ago.week_mi = 0, long_ago.streak = 0;
+    long_ago.month_mi = 4.2f, long_ago.year_mi = 1043;
+    const struct {
+        const char *name;
+        fb_view_t view;
+    } shots[] = {
+        {"1-ran-today", {true, r, FB_LINK_UP, r.read}},
+        {"2-day-after", {true, rest, FB_LINK_UP, r.read}},
+        {"3-long-ago", {true, long_ago, FB_LINK_UP, r.read}},
+        {"4-old-no-broker", {true, rest, FB_LINK_NO_BROKER, r.read + 7200}},
+        {"5-no-runs-yet", {true, never, FB_LINK_UP, r.read}},
+        {"6-waiting-no-wifi", {.link = FB_LINK_NO_WIFI}},
+    };
+    int failed = 0;
+    for (size_t i = 0; i < sizeof(shots) / sizeof(shots[0]); i++) {
+        draw_frame(&shots[i].view);
+        failed |= write_bmp(dir, shots[i].name);
+    }
+    return failed;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 3 && strcmp(argv[1], "--pictures") == 0) {
+        return pictures(argv[2]);
+    }
+    test_parse();
+    test_old();
+    test_words();
+    test_draw();
+    test_events();
+    printf("%d checks, %d failed\n", checks, failures);
+    return failures != 0;
+}

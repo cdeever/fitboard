@@ -1,0 +1,9 @@
+backup/
+build/
+managed_components/
+sdkconfig
+sdkconfig.old
+test/host/pictures/
+test/host/run-tests
+test/host/run-tests.dSYM/
+test/host/*.o
