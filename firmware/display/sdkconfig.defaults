@@ -1,0 +1,20 @@
+CONFIG_IDF_TARGET="esp32"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=4096
+# The WiFi handler formats an event for the log on this task.
+CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=4096
+
+# An unattended display should come back on its own.
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y
+
+# The network's own time server, if it offers one, and one more.
+CONFIG_LWIP_DHCP_GET_NTP_SRV=y
+CONFIG_LWIP_SNTP_MAX_SERVERS=2
+
+# For updates through the broker, later: this is the bootloader's, so having
+# it from the first flash saves a cable then.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
