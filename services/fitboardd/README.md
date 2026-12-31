@@ -1,8 +1,8 @@
 # fitboardd
 
-Fitboard's backend. So far it is the Garmin reader: it copies the owner's
-activities from Garmin's Personal API into a SQLite file, and the six numbers
-the running screen shows. The broker comes next.
+Fitboard's backend. It copies the owner's activities from Garmin's
+Personal API into a SQLite file, works out the six numbers the running screen
+shows, and sends them to the MQTT broker for the display.
 
 ```bash
 make check                          # no test calls Garmin
@@ -17,6 +17,10 @@ make run                            # keep reading
 | `FB_DB` | the SQLite file; made if missing, and safe to delete |
 | `FB_TZ` | the owner's time zone, such as `America/New_York`; the machine's unless set |
 | `FB_POLL` | how often Garmin is asked; 15m unless set, 1m at least |
+| `FB_MQTT_ADDRESS` | the broker, as `host:port`; nothing is sent unless set, and then the rest are needed |
+| `FB_MQTT_USERNAME`, `FB_MQTT_PASSWORD_FILE` | the broker account |
+| `FB_MQTT_CA_FILE` | the root certificate the broker's chains to |
+| `FB_MQTT_TOPIC` | where the running screen's message goes |
 
 - **The last seven days are read each time, and the whole history once a
   day**, so an activity corrected or deleted in Garmin Connect follows here.
@@ -45,6 +49,9 @@ fetches it into `/run`, which is memory, and `fitboardd` is restarted when it
 changes. After `make key`, commit `infra/garmin-key.version`. A rebuilt
 workload starts empty: `make deploy` brings it back, and the store fills
 itself from Garmin.
+
+The message, and when it is sent:
+[ADR-0003](../../docs/content/docs/architecture/decisions/0003-one-retained-message-per-screen.md).
 
 Why it is Go and SQLite:
 [ADR-0001](../../docs/content/docs/architecture/decisions/0001-the-backend-is-one-go-program.md),

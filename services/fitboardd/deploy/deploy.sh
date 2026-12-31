@@ -7,6 +7,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 infra=$here/../../../infra
 
 reader=$(make -s --no-print-directory -C "$infra" garmin-reader)
+broker=$(make -s --no-print-directory -C "$infra" broker)
 field() { jq -er ".[0].$1" <<<"$reader"; }
 
 stage=$(mktemp -d)
@@ -16,12 +17,15 @@ cp "$bin" "$here"/*.service "$here"/*.path "$infra/deevnet-root-ca.pem" "$stage/
 if [[ $(jq length <<<"$reader") -gt 0 ]]; then
   sed -e "s|@ADDR@|$(field addr)|" -e "s|@NAMESPACE@|$(field namespace)|" "$here/agent.hcl" > "$stage/agent.hcl"
 fi
+jq -er '"FB_MQTT_ADDRESS=\(.address)\nFB_MQTT_USERNAME=\(.username)\nFB_MQTT_TOPIC=\(.topic)"' <<<"$broker" > "$stage/broker.env"
 tmp=$(ssh "$host" mktemp -d)
 scp -q "$stage"/* "$host:$tmp/"
+# Secrets go over stdin: into no command line, and no file but their own.
+put() { tr -d '\n' | ssh "$host" "sudo sh -c 'umask 077; mkdir -p /etc/fitboardd; cat > /etc/fitboardd/$1'"; }
+jq -er .password <<<"$broker" | put mqtt-password
 if [[ -f "$stage/agent.hcl" ]]; then
-  # The login goes over stdin: into no command line, and no file but its own.
   for id in role_id secret_id; do
-    field "$id" | tr -d '\n' | ssh "$host" "sudo sh -c 'umask 077; mkdir -p /etc/fitboardd; cat > /etc/fitboardd/$id'"
+    field "$id" | put "$id"
   done
 fi
 
@@ -31,7 +35,7 @@ cd "$1"
 command -v bao >/dev/null || dnf -qy install openbao
 id -u fitboardd-secrets >/dev/null 2>&1 || useradd -r -M -d / -s /usr/sbin/nologin fitboardd-secrets
 install -d -m 0755 /etc/fitboardd
-install -m 0644 deevnet-root-ca.pem /etc/fitboardd/
+install -m 0644 deevnet-root-ca.pem broker.env /etc/fitboardd/
 install -m 0755 fitboardd /usr/local/bin/fitboardd
 install -m 0644 ./*.service ./*.path /etc/systemd/system/
 systemctl daemon-reload

@@ -22,7 +22,7 @@ TENANT := $(shell sed -n 's/^tenant_name *= *"\(.*\)"/\1/p' terraform.tfvars 2>/
 
 TF_APPROVE := $(if $(AUTO),-auto-approve,)
 
-.PHONY: help new require-token check-backend init plan apply destroy state-backend fmt validate garmin-key garmin-reader
+.PHONY: help new require-token check-backend init plan apply destroy state-backend fmt validate garmin-key garmin-reader broker
 
 help:
 	@echo "Deevnet tenant: $(or $(TENANT),<none - run make new NAME=...>)"
@@ -102,7 +102,10 @@ state-backend: check-backend
 garmin-key: check-backend
 	@scripts/garmin-key.sh
 
-# For fitboardd's deploy; secret.
+# These two are for fitboardd's deploy; secret.
+broker: check-backend
+	@terraform output -json broker
+
 garmin-reader: check-backend
 	@terraform output -json garmin_reader
 

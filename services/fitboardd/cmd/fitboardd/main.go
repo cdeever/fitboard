@@ -1,5 +1,5 @@
-// Fitboardd reads the owner's activities from Garmin, keeps them, and works
-// out the numbers the display shows.
+// Fitboardd reads the owner's activities from Garmin, keeps them, works out
+// the numbers the display shows, and sends them to it.
 package main
 
 import (
@@ -10,13 +10,16 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 	_ "time/tzdata" // a workload may have none
 
+	"github.com/cdeever/fitboard/services/fitboardd/internal/broker"
 	"github.com/cdeever/fitboard/services/fitboardd/internal/garmin"
 	"github.com/cdeever/fitboard/services/fitboardd/internal/numbers"
 	"github.com/cdeever/fitboard/services/fitboardd/internal/reader"
+	"github.com/cdeever/fitboard/services/fitboardd/internal/screen"
 	"github.com/cdeever/fitboard/services/fitboardd/internal/store"
 )
 
@@ -122,6 +125,14 @@ func run(once bool) error {
 			return fmt.Errorf("FB_POLL is %v; the least is %v", every, minEvery)
 		}
 	}
+	tz, err := zone()
+	if err != nil {
+		return err
+	}
+	to, err := broker.FromEnv()
+	if err != nil {
+		return err
+	}
 	st, err := openStore()
 	if err != nil {
 		return err
@@ -133,6 +144,22 @@ func run(once bool) error {
 	r := &reader.Reader{Source: garmin.New(string(key)), Store: st, Every: every, Now: time.Now, Log: slog.Default()}
 	if once {
 		return r.Turn(ctx)
+	}
+	if to == nil {
+		slog.Info("no broker is set; the numbers are kept and not sent")
+	} else {
+		p := screen.New(st, func() time.Time { return time.Now().In(tz) }, slog.Default())
+		c, err := broker.Dial(to, p.Wake, slog.Default())
+		if err != nil {
+			return err
+		}
+		p.Sender, r.Fresh = c, p.Wake
+		var sending sync.WaitGroup
+		sending.Go(func() { p.Run(ctx) })
+		// In this order at the end: stop, let a send finish, disconnect.
+		defer c.Close()
+		defer sending.Wait()
+		defer stop()
 	}
 	if err := r.Run(ctx); !errors.Is(err, context.Canceled) {
 		return err

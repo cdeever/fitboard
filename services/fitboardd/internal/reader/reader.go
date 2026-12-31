@@ -33,6 +33,8 @@ type Reader struct {
 	Every  time.Duration
 	Now    func() time.Time
 	Log    *slog.Logger
+	// Fresh, if set, is called by Run after each read that succeeds.
+	Fresh func()
 
 	wholeTried time.Time
 }
@@ -48,6 +50,8 @@ func (r *Reader) Run(ctx context.Context) error {
 			}
 			wait = r.wait(err)
 			r.Log.Error("reading garmin failed", "err", err, "next_in", wait.String())
+		} else if r.Fresh != nil {
+			r.Fresh()
 		}
 		select {
 		case <-ctx.Done():

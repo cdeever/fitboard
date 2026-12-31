@@ -106,3 +106,14 @@ output "files_bucket" {
     reader   = { access_key = deevnet_bucket_key.files_reader.access_key, secret_key = deevnet_bucket_key.files_reader.secret_key }
   }
 }
+
+# What `make deploy` in services/fitboardd gives it to reach the broker.
+output "broker" {
+  sensitive = true
+  value = {
+    address  = "mqtt.mobile.deevnet.net:8883"
+    username = deevnet_iot_broker_account.backend.username
+    password = deevnet_iot_broker_account.backend.password
+    topic    = "${deevnet_tenant.this.name}/display/running"
+  }
+}
