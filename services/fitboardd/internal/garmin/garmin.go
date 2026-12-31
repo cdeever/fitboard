@@ -305,3 +305,14 @@ func (c *Client) retryAfter(h string) time.Duration {
 	}
 	return 0
 }
+
+// IsRun says whether Garmin's label is one of its kinds of running. The
+// running leg of a multisport activity has the plain one.
+func (a Activity) IsRun() bool {
+	switch a.Type {
+	case "running", "street_running", "track_running", "trail_running", "treadmill_running",
+		"indoor_running", "virtual_run", "ultra_run", "obstacle_run":
+		return true
+	}
+	return false
+}
