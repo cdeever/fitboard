@@ -7,7 +7,7 @@ weight: 1
 
 | | |
 |---|---|
-| **Status** | Proposal, not decided and not built |
+| **Status** | v1 built and running since 2026-12-31; its choices are in the [decisions](../decisions/_index.md). v2 and later are still proposals |
 | **Date** | 2026-12-31 |
 | **Where** | A new monorepo, `cdeever/fitboard`: a backend service on a workload of its own Deevnet IoTaaS tenant, and a display on the site's IoT Wi-Fi |
 | **Would extend** | Nothing yet; this is the first page. It borrows from EdS's [cover screen](https://github.com/cdeever/eds/tree/main/firmware/cover-screen) and follows Deevnet IoTaaS's rules for tenants and their devices |

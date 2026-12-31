@@ -73,5 +73,7 @@ and the file may be deleted at any time.**
 v1's own test: the store wiped on the workload, and seen to fill itself
 again with the same six numbers.
 
-**Accepted, 2026-12-31**, by the owner. The test on the workload is still to
-be made.
+**Accepted, 2026-12-31**, by the owner.
+
+**Tested on the workload the same day.** The store was wiped, and filled
+itself again in 30 seconds with the same six numbers.
