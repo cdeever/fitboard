@@ -11,3 +11,11 @@
 *.fit
 *.db-*
 bin/
+
+# The operator's admission and setup bundle hold secrets; env.sh is this computer's
+.DS_Store
+env.sh
+fitboard-admission.txt
+fitboard-setup-bundle/
+fitboard-setup-bundle.zip
+deevnet-root-ca.pem
