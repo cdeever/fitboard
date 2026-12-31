@@ -40,15 +40,9 @@ func At(activities []garmin.Activity, now time.Time) Running {
 	var last time.Time
 	active := map[time.Time]bool{}
 	for _, a := range activities {
-		if a.Start.After(now) || len(a.Local) < len(time.DateOnly) {
+		day, ok := dayOf(a, now)
+		if !ok {
 			continue
-		}
-		day, err := time.Parse(time.DateOnly, a.Local[:len(time.DateOnly)])
-		if err != nil {
-			continue
-		}
-		if day.After(today) {
-			day = today
 		}
 		active[day] = true
 		if !a.IsRun() {
@@ -82,6 +76,76 @@ func At(activities []garmin.Activity, now time.Time) Running {
 		r.Streak++
 	}
 	return r
+}
+
+// Month is what the display shows of a month gone by.
+type Month struct {
+	First time.Time // its first day, in UTC
+	Miles float64
+	Runs  int
+	// Longest is the miles of its longest run.
+	Longest float64
+	// Active is its days with an activity of any sport.
+	Active int
+	// Year is the miles from the start of its year to its end.
+	Year float64
+}
+
+// Months sums up the n months before now's, newest first. An activity belongs
+// to a day, and a run is a run, as in At.
+func Months(activities []garmin.Activity, now time.Time, n int) []Month {
+	today := date(now)
+	months := make([]Month, n)
+	active := make([]map[time.Time]bool, n)
+	for i := range months {
+		months[i].First = time.Date(today.Year(), today.Month()-time.Month(1+i), 1, 0, 0, 0, 0, time.UTC)
+		active[i] = map[time.Time]bool{}
+	}
+	for _, a := range activities {
+		day, ok := dayOf(a, now)
+		if !ok {
+			continue
+		}
+		miles := a.Metres / metresPerMile
+		for i := range months {
+			m := &months[i]
+			if day.Year() != m.First.Year() || day.Month() > m.First.Month() {
+				continue
+			}
+			if a.IsRun() {
+				m.Year += miles
+			}
+			if day.Month() != m.First.Month() {
+				continue
+			}
+			active[i][day] = true
+			if a.IsRun() {
+				m.Miles += miles
+				m.Runs++
+				m.Longest = max(m.Longest, miles)
+			}
+		}
+	}
+	for i := range months {
+		months[i].Active = len(active[i])
+	}
+	return months
+}
+
+// dayOf is the date an activity belongs to: see At. It is false for one that
+// has not started, or has no date.
+func dayOf(a garmin.Activity, now time.Time) (time.Time, bool) {
+	if a.Start.After(now) || len(a.Local) < len(time.DateOnly) {
+		return time.Time{}, false
+	}
+	day, err := time.Parse(time.DateOnly, a.Local[:len(time.DateOnly)])
+	if err != nil {
+		return time.Time{}, false
+	}
+	if today := date(now); day.After(today) {
+		day = today
+	}
+	return day, true
 }
 
 // date is now's calendar date, held in UTC so that every day has 24 hours.

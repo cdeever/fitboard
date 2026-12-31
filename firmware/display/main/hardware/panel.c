@@ -151,3 +151,19 @@ void fb_panel_light(void)
 {
     gpio_set_level(CONFIG_FB_PANEL_GPIO_BACKLIGHT, 1);
 }
+
+void fb_panel_sleep(void)
+{
+    gpio_set_level(CONFIG_FB_PANEL_GPIO_BACKLIGHT, 0);
+    if (esp_lcd_panel_disp_sleep(panel, true) != ESP_OK) {
+        // Dark all the same: the light is what is seen.
+        ESP_LOGW(TAG, "the panel would not sleep");
+    }
+}
+
+void fb_panel_wake(void)
+{
+    if (esp_lcd_panel_disp_sleep(panel, false) != ESP_OK) {
+        ESP_LOGW(TAG, "the panel would not wake");
+    }
+}

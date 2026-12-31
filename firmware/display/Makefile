@@ -15,7 +15,7 @@ IDF_PY := $(if $(wildcard $(IDF_PATH)/tools/idf.py),python3 $(IDF_PATH)/tools/id
 help:
 	@echo "display - available targets"
 	@echo
-	@echo "  test             host tests: the message, its age, the drawing, the events"
+	@echo "  test             host tests: the message, the drawing, sleep and the events"
 	@echo "  pictures         draw the screens to test/host/pictures, to look at"
 	@echo "  clean            remove what the host tests made"
 	@echo

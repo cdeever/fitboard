@@ -1,5 +1,5 @@
 // Package screen makes the message each of the display's screens is drawn
-// from, and says when to send it (ADR-0003).
+// from, and says when to send it (ADR-0003, ADR-0006).
 package screen
 
 import (
@@ -43,6 +43,27 @@ func Running(n numbers.Running, now, read time.Time) ([]byte, error) {
 	return json.Marshal(m)
 }
 
+// monthsBack is how many months gone by the display can show.
+const monthsBack = 24
+
+type month struct {
+	Month   string  `json:"month"`
+	Miles   float64 `json:"miles"`
+	Runs    int     `json:"runs"`
+	Longest float64 `json:"longest"`
+	Active  int     `json:"active"`
+	Year    float64 `json:"year"`
+}
+
+// Months is the message with the months gone by, newest first.
+func Months(months []numbers.Month) ([]byte, error) {
+	out := make([]month, len(months))
+	for i, m := range months {
+		out[i] = month{m.First.Format("2006-01"), hundredths(m.Miles), m.Runs, hundredths(m.Longest), m.Active, hundredths(m.Year)}
+	}
+	return json.Marshal(map[string]any{"months": out})
+}
+
 func hundredths(v float64) float64 { return math.Round(v*100) / 100 }
 
 // Store is where the activities are.
@@ -51,13 +72,13 @@ type Store interface {
 	LastRead(ctx context.Context) (time.Time, error)
 }
 
-// Sender sends the message to the display. It returns false when there is no
-// connection; a new connection asks for the message again.
+// Sender sends the messages to the display. It returns false when there is no
+// connection; a new connection asks for them again.
 type Sender interface {
-	Send(payload []byte) (sent bool, err error)
+	Send(running, months []byte) (sent bool, err error)
 }
 
-// Publisher keeps the display's message true to the store and the date.
+// Publisher keeps the display's messages true to the store and the date.
 type Publisher struct {
 	Store  Store
 	Sender Sender
@@ -113,7 +134,11 @@ func (p *Publisher) send(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	sent, err := p.Sender.Send(payload)
+	months, err := Months(numbers.Months(activities, now, monthsBack))
+	if err != nil {
+		return err
+	}
+	sent, err := p.Sender.Send(payload, months)
 	if err != nil {
 		return err
 	}

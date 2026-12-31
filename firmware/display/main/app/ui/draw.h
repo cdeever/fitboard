@@ -30,6 +30,7 @@ typedef enum {
 typedef struct {
     bool has_running; // false until a message has been read
     fb_running_t running;
+    const fb_month_t *month; // a month gone by to show in its place, or NULL
     fb_link_t link;
     int64_t now; // seconds since 1970, or 0 when it is not known
 } fb_view_t;
@@ -43,5 +44,6 @@ int fb_text_width(const fb_font_t *font, const char *text);
 // Miles as they are shown: tenths below 100, whole from there, and commas.
 void fb_format_miles(char *out, size_t size, float miles);
 
-// What the foot of the screen says the numbers are from.
-void fb_format_as_of(char *out, size_t size, const fb_running_t *r, bool old);
+// What the foot of the screen says the numbers are from: month/day, and a
+// 24-hour clock.
+void fb_format_as_of(char *out, size_t size, const fb_running_t *r);

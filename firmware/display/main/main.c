@@ -18,6 +18,7 @@
 #include "nvs_flash.h"
 #include "panel.h"
 #include "screen.h"
+#include "touch.h"
 #include "wifi.h"
 
 static const char *TAG = "display";
@@ -78,6 +79,7 @@ void app_main(void)
     // The panel before the network: a display that is lit and waiting is
     // plainly working.
     ESP_ERROR_CHECK(fb_panel_init());
+    ESP_ERROR_CHECK(fb_touch_init());
     ESP_ERROR_CHECK(fb_screen_start());
 
     ESP_ERROR_CHECK(esp_netif_init());

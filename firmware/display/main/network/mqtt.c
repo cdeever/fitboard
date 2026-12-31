@@ -24,14 +24,15 @@ static esp_mqtt_client_handle_t client;
 static volatile bool connected;
 
 // A message longer than the client's buffer arrives in pieces, and only the
-// first says which topic it is on. This remembers whether it is being kept.
-static bool keeping;
-static char message[FB_MAX_RUNNING_BYTES];
+// first says which topic it is on. This remembers.
+static enum { NOTHING, RUNNING, MONTHS } keeping;
+static char message[FB_MAX_MESSAGE_BYTES];
 
 static void on_connected(void)
 {
-    ESP_LOGI(TAG, "connected; subscribing to %s", FB_TOPIC_RUNNING);
+    ESP_LOGI(TAG, "connected; subscribing to %s and %s", FB_TOPIC_RUNNING, FB_TOPIC_MONTHS);
     esp_mqtt_client_subscribe(client, FB_TOPIC_RUNNING, 1);
+    esp_mqtt_client_subscribe(client, FB_TOPIC_MONTHS, 1);
 
     char extra[64];
     snprintf(extra, sizeof(extra), "\"ip\":\"%s\",\"rssi\":%d", fb_wifi_ip(), fb_wifi_rssi());
@@ -61,6 +62,22 @@ static void on_running(size_t len)
     fb_screen_running(&running);
 }
 
+static void on_months(size_t len)
+{
+    static fb_months_t months; // too large for this task's stack
+    if (!fb_months_parse(message, len, &months)) {
+        rejected(len, "they are not months this firmware reads");
+        return;
+    }
+    ESP_LOGI(TAG, "%d months gone by", months.count);
+    fb_screen_months(&months);
+}
+
+static bool topic_is(const esp_mqtt_event_handle_t event, const char *topic)
+{
+    return event->topic_len == (int)strlen(topic) && memcmp(event->topic, topic, (size_t)event->topic_len) == 0;
+}
+
 static void on_data(const esp_mqtt_event_handle_t event)
 {
     size_t offset = (size_t)event->current_data_offset;
@@ -68,20 +85,23 @@ static void on_data(const esp_mqtt_event_handle_t event)
     size_t total = (size_t)event->total_data_len;
 
     if (offset == 0) {
-        keeping = event->topic_len == (int)strlen(FB_TOPIC_RUNNING) &&
-                  memcmp(event->topic, FB_TOPIC_RUNNING, (size_t)event->topic_len) == 0;
-        if (keeping && total > sizeof(message)) {
-            keeping = false;
+        keeping = topic_is(event, FB_TOPIC_RUNNING) ? RUNNING : topic_is(event, FB_TOPIC_MONTHS) ? MONTHS : NOTHING;
+        if (keeping != NOTHING && total > sizeof(message)) {
+            keeping = NOTHING;
             rejected(total, "it is too large");
         }
     }
-    if (!keeping || offset + len > sizeof(message)) {
+    if (keeping == NOTHING || offset + len > sizeof(message)) {
         return;
     }
     memcpy(message + offset, event->data, len);
     if (offset + len >= total) {
-        keeping = false;
-        on_running(total);
+        if (keeping == RUNNING) {
+            on_running(total);
+        } else {
+            on_months(total);
+        }
+        keeping = NOTHING;
     }
 }
 
@@ -99,7 +119,7 @@ static void on_mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *da
         on_data(event);
         break;
     case MQTT_EVENT_DISCONNECTED:
-        keeping = false;
+        keeping = NOTHING;
         fb_screen_link(fb_wifi_connected() ? FB_LINK_NO_BROKER : FB_LINK_NO_WIFI);
         // This fires for every failed attempt as well as for a lost
         // connection. Only the loss is an event.
@@ -112,7 +132,7 @@ static void on_mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *da
     case MQTT_EVENT_ERROR:
         if (event->error_handle->error_type == MQTT_ERROR_TYPE_SUBSCRIBE_FAILED) {
             fb_event_log(FB_EVENT_ERROR, "mqtt.refused", "The broker refused the subscription");
-            ESP_LOGE(TAG, "the broker refused the subscription to %s", FB_TOPIC_RUNNING);
+            ESP_LOGE(TAG, "the broker refused a subscription");
         } else if (event->error_handle->error_type == MQTT_ERROR_TYPE_CONNECTION_REFUSED) {
             ESP_LOGE(TAG, "the broker refused the connection (code %d)",
                      event->error_handle->connect_return_code);

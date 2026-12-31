@@ -18,6 +18,14 @@ menu "Fitboard display"
         help
             Asked beside any the network offers over DHCP.
 
+    config FB_SLEEP_MINUTES
+        int "Minutes before the display goes dark"
+        range 1 1440
+        default 5
+        help
+            Counted from the last touch, new run or lost connection
+            (ADR-0005).
+
     menu "Panel"
 
         config FB_PANEL_ROTATE_180
@@ -54,6 +62,65 @@ menu "Fitboard display"
         config FB_PANEL_GPIO_BACKLIGHT
             int "Backlight GPIO"
             default 21
+
+    endmenu
+
+    menu "Touch"
+
+        config FB_TOUCH_GPIO_SCLK
+            int "Touch clock GPIO"
+            default 25
+            help
+                On the ESP32-2432S028R the touch controller has pins of its
+                own, apart from the panel's.
+        config FB_TOUCH_GPIO_MOSI
+            int "Touch data-in GPIO"
+            default 32
+        config FB_TOUCH_GPIO_MISO
+            int "Touch data-out GPIO"
+            default 39
+        config FB_TOUCH_GPIO_CS
+            int "Touch chip select GPIO"
+            default 33
+
+        config FB_TOUCH_PRESSURE
+            int "Pressure that counts as a touch"
+            range 50 4000
+            default 400
+            help
+                Lower is more sensitive. Too low and the display wakes by
+                itself; too high and it wants a fingernail.
+
+        config FB_TOUCH_SWAP_XY
+            bool "The controller's axes are the other way around"
+            default y
+            help
+                These are right for the ESP32-2432S028R, as EdS found by
+                pressing its corners. Each touch is printed on the console
+                with where it was taken to be. A picture turned upside down
+                turns the touch with it.
+        config FB_TOUCH_INVERT_X
+            bool "Left and right are swapped"
+            default y
+        config FB_TOUCH_INVERT_Y
+            bool "Up and down are swapped"
+            default y
+        config FB_TOUCH_X_MIN
+            int "Reading at the left edge"
+            range 0 4095
+            default 240
+        config FB_TOUCH_X_MAX
+            int "Reading at the right edge"
+            range 0 4095
+            default 3800
+        config FB_TOUCH_Y_MIN
+            int "Reading at the top edge"
+            range 0 4095
+            default 200
+        config FB_TOUCH_Y_MAX
+            int "Reading at the bottom edge"
+            range 0 4095
+            default 3700
 
     endmenu
 

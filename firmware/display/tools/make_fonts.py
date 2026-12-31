@@ -21,6 +21,7 @@ DASH = '\N{EN DASH}'  # drawn where '-' is, in the number fonts
 FONTS = [
     ('fb_font_huge', 'SemiBold', 136, DIGITS + '-', False),
     ('fb_font_large', 'SemiBold', 88, DIGITS + '-', False),
+    ('fb_font_medium', 'SemiBold', 72, DIGITS + '.', False),
     ('fb_font_number', 'SemiBold', 32, DIGITS + '.,-', True),
     ('fb_font_text', 'Medium', 19, TEXT, False),
 ]
