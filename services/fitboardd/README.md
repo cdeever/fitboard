@@ -28,6 +28,24 @@ make run                            # keep reading
   there stays.
 - **The key and the token are never logged.** The token is held in memory.
 
+## On the workload
+
+```bash
+make deploy                         # build, install under systemd, restart
+make key                            # asks for the Garmin key; again when it is renewed
+make status                         # the service, and the numbers from its store
+make logs
+```
+
+`HOST=` names another machine.
+
+The Garmin key is in the tenant's OpenBao namespace
+([`infra/secrets.tf`](../../infra/secrets.tf)). OpenBao Agent on the workload
+fetches it into `/run`, which is memory, and `fitboardd` is restarted when it
+changes. After `make key`, commit `infra/garmin-key.version`. A rebuilt
+workload starts empty: `make deploy` brings it back, and the store fills
+itself from Garmin.
+
 Why it is Go and SQLite:
 [ADR-0001](../../docs/content/docs/architecture/decisions/0001-the-backend-is-one-go-program.md),
 [ADR-0002](../../docs/content/docs/architecture/decisions/0002-activities-are-kept-in-sqlite.md).

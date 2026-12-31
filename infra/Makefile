@@ -22,7 +22,7 @@ TENANT := $(shell sed -n 's/^tenant_name *= *"\(.*\)"/\1/p' terraform.tfvars 2>/
 
 TF_APPROVE := $(if $(AUTO),-auto-approve,)
 
-.PHONY: help new require-token check-backend init plan apply destroy state-backend fmt validate
+.PHONY: help new require-token check-backend init plan apply destroy state-backend fmt validate garmin-key garmin-reader
 
 help:
 	@echo "Deevnet tenant: $(or $(TENANT),<none - run make new NAME=...>)"
@@ -36,6 +36,7 @@ help:
 	@echo "  state-backend  move state into the state store: writes backend.tf and"
 	@echo "                 .backend.env from this tenant's outputs, then migrates"
 	@echo "  validate       fmt check + validate"
+	@echo "  garmin-key     asks for the Garmin key and writes it to OpenBao"
 	@echo
 	@echo "Needs DEEVNET_API_TOKEN: the enrollment token on the first apply, then"
 	@echo "  export DEEVNET_API_TOKEN=\$$(terraform output -raw api_token)"
@@ -96,6 +97,14 @@ state-backend: check-backend
 	terraform output -json state_backend | python3 scripts/state-backend.py
 	set -a; . ./.backend.env; set +a; terraform init -migrate-state
 	@echo "State is in the store. Commit backend.tf; keep .backend.env safe - it is the key to your state."
+
+# Use `make key` in services/fitboardd, which runs this and then deploys.
+garmin-key: check-backend
+	@scripts/garmin-key.sh
+
+# For fitboardd's deploy; secret.
+garmin-reader: check-backend
+	@terraform output -json garmin_reader
 
 fmt:
 	terraform fmt -recursive

@@ -1,0 +1,7 @@
+# Installed on the backend workload by `make deploy`; started by fitboardd-key.path.
+[Unit]
+Description=Restart fitboardd with its new Garmin key
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/systemctl restart fitboardd.service
