@@ -14,7 +14,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mqtt_client.h"
-#include "running.h"
+#include "numbers.h"
 #include "screen.h"
 #include "wifi.h"
 
@@ -23,16 +23,31 @@ static const char *TAG = "mqtt";
 static esp_mqtt_client_handle_t client;
 static volatile bool connected;
 
+static const struct {
+    const char *topic;
+    fb_sport_t sport;
+    bool months;
+} topics[] = {
+    {FB_TOPIC_RUNNING, FB_RUNNING, false},
+    {FB_TOPIC_RUNNING_MONTHS, FB_RUNNING, true},
+    {FB_TOPIC_BIKING, FB_BIKING, false},
+    {FB_TOPIC_BIKING_MONTHS, FB_BIKING, true},
+};
+#define TOPICS (int)(sizeof(topics) / sizeof(topics[0]))
+
 // A message longer than the client's buffer arrives in pieces, and only the
-// first says which topic it is on. This remembers.
-static enum { NOTHING, RUNNING, MONTHS } keeping;
+// first says which topic it is on. This remembers: a place in topics, or
+// NOTHING.
+#define NOTHING (-1)
+static int keeping = NOTHING;
 static char message[FB_MAX_MESSAGE_BYTES];
 
 static void on_connected(void)
 {
-    ESP_LOGI(TAG, "connected; subscribing to %s and %s", FB_TOPIC_RUNNING, FB_TOPIC_MONTHS);
-    esp_mqtt_client_subscribe(client, FB_TOPIC_RUNNING, 1);
-    esp_mqtt_client_subscribe(client, FB_TOPIC_MONTHS, 1);
+    for (int i = 0; i < TOPICS; i++) {
+        ESP_LOGI(TAG, "connected; subscribing to %s", topics[i].topic);
+        esp_mqtt_client_subscribe(client, topics[i].topic, 1);
+    }
 
     char extra[64];
     snprintf(extra, sizeof(extra), "\"ip\":\"%s\",\"rssi\":%d", fb_wifi_ip(), fb_wifi_rssi());
@@ -48,29 +63,30 @@ static void rejected(size_t bytes, const char *why)
     char extra[32];
     snprintf(extra, sizeof(extra), "\"bytes\":%u", (unsigned)bytes);
     ESP_LOGW(TAG, "ignored a message of %u bytes: %s", (unsigned)bytes, why);
-    fb_event_log_with(FB_EVENT_WARN, "running.rejected", extra, "Ignored a message: %s", why);
+    fb_event_log_with(FB_EVENT_WARN, "numbers.rejected", extra, "Ignored a message: %s", why);
 }
 
-static void on_running(size_t len)
+static void on_numbers(fb_sport_t sport, size_t len)
 {
-    fb_running_t running;
-    if (!fb_running_parse(message, len, &running)) {
+    fb_numbers_t numbers;
+    if (!fb_numbers_parse(message, len, &numbers)) {
         rejected(len, "it is not one this firmware reads");
         return;
     }
-    ESP_LOGI(TAG, "numbers for %04d-%02d-%02d", running.date.year, running.date.month, running.date.day);
-    fb_screen_running(&running);
+    ESP_LOGI(TAG, "sport %d: numbers for %04d-%02d-%02d", (int)sport, numbers.date.year, numbers.date.month,
+             numbers.date.day);
+    fb_screen_numbers(sport, &numbers);
 }
 
-static void on_months(size_t len)
+static void on_months(fb_sport_t sport, size_t len)
 {
     static fb_months_t months; // too large for this task's stack
     if (!fb_months_parse(message, len, &months)) {
         rejected(len, "they are not months this firmware reads");
         return;
     }
-    ESP_LOGI(TAG, "%d months gone by", months.count);
-    fb_screen_months(&months);
+    ESP_LOGI(TAG, "sport %d: %d months gone by", (int)sport, months.count);
+    fb_screen_months(sport, &months);
 }
 
 static bool topic_is(const esp_mqtt_event_handle_t event, const char *topic)
@@ -85,7 +101,12 @@ static void on_data(const esp_mqtt_event_handle_t event)
     size_t total = (size_t)event->total_data_len;
 
     if (offset == 0) {
-        keeping = topic_is(event, FB_TOPIC_RUNNING) ? RUNNING : topic_is(event, FB_TOPIC_MONTHS) ? MONTHS : NOTHING;
+        keeping = NOTHING;
+        for (int i = 0; i < TOPICS; i++) {
+            if (topic_is(event, topics[i].topic)) {
+                keeping = i;
+            }
+        }
         if (keeping != NOTHING && total > sizeof(message)) {
             keeping = NOTHING;
             rejected(total, "it is too large");
@@ -96,10 +117,10 @@ static void on_data(const esp_mqtt_event_handle_t event)
     }
     memcpy(message + offset, event->data, len);
     if (offset + len >= total) {
-        if (keeping == RUNNING) {
-            on_running(total);
+        if (topics[keeping].months) {
+            on_months(topics[keeping].sport, total);
         } else {
-            on_months(total);
+            on_numbers(topics[keeping].sport, total);
         }
         keeping = NOTHING;
     }

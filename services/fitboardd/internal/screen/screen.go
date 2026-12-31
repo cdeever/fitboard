@@ -1,5 +1,5 @@
 // Package screen makes the message each of the display's screens is drawn
-// from, and says when to send it (ADR-0003, ADR-0006).
+// from, and says when to send it (ADR-0003, ADR-0006, ADR-0007).
 package screen
 
 import (
@@ -20,24 +20,24 @@ type miles struct {
 	Year  float64 `json:"year"`
 }
 
-type running struct {
+type sport struct {
 	Date      string `json:"date"`
 	Miles     miles  `json:"miles"`
-	DaysSince *int   `json:"days_since"` // null when there was never a run
+	DaysSince *int   `json:"days_since"` // null when there was never one
 	Streak    int    `json:"streak"`
 	Read      string `json:"read"`
 }
 
-// Running is the running screen's message at now, in now's time zone. read is
-// when Garmin last answered.
-func Running(n numbers.Running, now, read time.Time) ([]byte, error) {
-	m := running{
+// Now is a sport's message at now, in now's time zone. read is when Garmin last
+// answered.
+func Now(n numbers.Sport, now, read time.Time) ([]byte, error) {
+	m := sport{
 		Date:   now.Format(time.DateOnly),
 		Miles:  miles{hundredths(n.Day), hundredths(n.Week), hundredths(n.Month), hundredths(n.Year)},
 		Streak: n.Streak,
 		Read:   read.In(now.Location()).Format(time.RFC3339),
 	}
-	if n.EverRan {
+	if n.Ever {
 		m.DaysSince = &n.DaysSince
 	}
 	return json.Marshal(m)
@@ -49,17 +49,24 @@ const monthsBack = 24
 type month struct {
 	Month   string  `json:"month"`
 	Miles   float64 `json:"miles"`
-	Runs    int     `json:"runs"`
+	Runs    *int    `json:"runs,omitempty"`  // running's
+	Rides   *int    `json:"rides,omitempty"` // biking's
 	Longest float64 `json:"longest"`
 	Active  int     `json:"active"`
 	Year    float64 `json:"year"`
 }
 
-// Months is the message with the months gone by, newest first.
-func Months(months []numbers.Month) ([]byte, error) {
+// Months is a sport's message with the months gone by, newest first.
+func Months(months []numbers.Month, rides bool) ([]byte, error) {
 	out := make([]month, len(months))
 	for i, m := range months {
-		out[i] = month{m.First.Format("2006-01"), hundredths(m.Miles), m.Runs, hundredths(m.Longest), m.Active, hundredths(m.Year)}
+		out[i] = month{Month: m.First.Format("2006-01"), Miles: hundredths(m.Miles),
+			Longest: hundredths(m.Longest), Active: m.Active, Year: hundredths(m.Year)}
+		if rides {
+			out[i].Rides = &m.Count
+		} else {
+			out[i].Runs = &m.Count
+		}
 	}
 	return json.Marshal(map[string]any{"months": out})
 }
@@ -72,10 +79,38 @@ type Store interface {
 	LastRead(ctx context.Context) (time.Time, error)
 }
 
+// Message is one retained message. Its name is the last part of its topic.
+type Message struct {
+	Name    string
+	Payload []byte
+}
+
+// Messages are all that the display is sent, for each sport its numbers now
+// and its months gone by.
+func Messages(activities []garmin.Activity, now, read time.Time) ([]Message, error) {
+	var out []Message
+	for _, s := range []struct {
+		name  string
+		is    func(garmin.Activity) bool
+		rides bool
+	}{{"running", garmin.Activity.IsRun, false}, {"biking", garmin.Activity.IsRide, true}} {
+		current, err := Now(numbers.At(activities, now, s.is), now, read)
+		if err != nil {
+			return nil, err
+		}
+		months, err := Months(numbers.Months(activities, now, monthsBack, s.is), s.rides)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Message{s.name, current}, Message{s.name + "-months", months})
+	}
+	return out, nil
+}
+
 // Sender sends the messages to the display. It returns false when there is no
 // connection; a new connection asks for them again.
 type Sender interface {
-	Send(running, months []byte) (sent bool, err error)
+	Send(messages []Message) (sent bool, err error)
 }
 
 // Publisher keeps the display's messages true to the store and the date.
@@ -130,15 +165,11 @@ func (p *Publisher) send(ctx context.Context) error {
 		return err
 	}
 	now := p.Now()
-	payload, err := Running(numbers.At(activities, now), now, read)
+	messages, err := Messages(activities, now, read)
 	if err != nil {
 		return err
 	}
-	months, err := Months(numbers.Months(activities, now, monthsBack))
-	if err != nil {
-		return err
-	}
-	sent, err := p.Sender.Send(payload, months)
+	sent, err := p.Sender.Send(messages)
 	if err != nil {
 		return err
 	}

@@ -14,9 +14,14 @@ import (
 	"time"
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
+
+	"github.com/cdeever/fitboard/services/fitboardd/internal/screen"
 )
 
-const answerWithin = 10 * time.Second
+const (
+	answerWithin = 10 * time.Second
+	running      = "running"
+)
 
 // Settings say where the broker is, who we are to it, and what we send to.
 type Settings struct {
@@ -24,8 +29,8 @@ type Settings struct {
 	Username     string
 	PasswordFile string
 	CAFile       string // the root the broker's certificate chains to
-	// Topic is the running screen's message. The months' is beside it, with
-	// "-months" after its name (ADR-0006).
+	// Topic is the running screen's message, and ends in "running". The others
+	// are beside it, each with its own name in that place.
 	Topic string
 }
 
@@ -47,13 +52,16 @@ func FromEnv() (*Settings, error) {
 			return nil, fmt.Errorf("%s is not set, and FB_MQTT_ADDRESS is", name)
 		}
 	}
+	if !strings.HasSuffix(s.Topic, "/"+running) {
+		return nil, fmt.Errorf("FB_MQTT_TOPIC is %q; it must end in /%s", s.Topic, running)
+	}
 	return s, nil
 }
 
 // Client is a connection to the broker that is kept up.
 type Client struct {
-	mqtt  mqtt.Client
-	topic string
+	mqtt   mqtt.Client
+	prefix string // of every topic, up to the message's name
 }
 
 // Dial starts connecting, and goes on trying in the background. connected is
@@ -99,23 +107,20 @@ func Dial(s *Settings, connected func(), log *slog.Logger) (*Client, error) {
 			log.Info("connected to the broker", "address", s.Address)
 			connected()
 		})
-	c := &Client{mqtt: mqtt.NewClient(o), topic: s.Topic}
+	c := &Client{mqtt: mqtt.NewClient(o), prefix: strings.TrimSuffix(s.Topic, running)}
 	c.mqtt.Connect()
 	return c, nil
 }
 
-// Send publishes the two messages, retained, and waits for the broker to have
+// Send publishes the messages, retained, and waits for the broker to have
 // them. With no connection it sends nothing and returns false: a message
 // queued now would be old by the time it went.
-func (c *Client) Send(running, months []byte) (bool, error) {
+func (c *Client) Send(messages []screen.Message) (bool, error) {
 	if !c.mqtt.IsConnectionOpen() {
 		return false, nil
 	}
-	for _, m := range []struct {
-		topic   string
-		payload []byte
-	}{{c.topic, running}, {c.topic + "-months", months}} {
-		t := c.mqtt.Publish(m.topic, 1, true, m.payload)
+	for _, m := range messages {
+		t := c.mqtt.Publish(c.prefix+m.Name, 1, true, m.Payload)
 		if !t.WaitTimeout(answerWithin) {
 			return false, errors.New("the broker did not answer")
 		}

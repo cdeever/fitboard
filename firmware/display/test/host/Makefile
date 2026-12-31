@@ -4,8 +4,8 @@
 CC      ?= cc
 CFLAGS  ?= -std=c11 -Wall -Wextra -Werror -O2 -g -fsanitize=address,undefined
 SRCDIR  := ../../main/app
-INCLUDE := -I$(SRCDIR)/touch -I$(SRCDIR)/awake -I$(SRCDIR)/running -I$(SRCDIR)/ui -I$(SRCDIR)/events -Icjson
-SOURCES := test_display.c $(SRCDIR)/running/running.c $(SRCDIR)/ui/draw.c $(SRCDIR)/ui/fonts.c \
+INCLUDE := -I$(SRCDIR)/touch -I$(SRCDIR)/awake -I$(SRCDIR)/numbers -I$(SRCDIR)/ui -I$(SRCDIR)/events -Icjson
+SOURCES := test_display.c $(SRCDIR)/numbers/numbers.c $(SRCDIR)/ui/draw.c $(SRCDIR)/ui/fonts.c \
            $(SRCDIR)/events/event_format.c $(SRCDIR)/awake/awake.c \
            $(SRCDIR)/touch/swipe.c $(SRCDIR)/touch/touch_map.c
 HEADERS := $(wildcard $(SRCDIR)/*/*.h) cjson/cJSON.h

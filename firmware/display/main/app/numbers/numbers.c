@@ -1,4 +1,4 @@
-#include "running.h"
+#include "numbers.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -99,19 +99,19 @@ static bool parse_count(const cJSON *v, int *out)
     return true;
 }
 
-bool fb_running_parse(const char *json, size_t len, fb_running_t *out)
+bool fb_numbers_parse(const char *json, size_t len, fb_numbers_t *out)
 {
     cJSON *root = cJSON_ParseWithLength(json, len);
-    fb_running_t r = {0};
+    fb_numbers_t r = {0};
     const cJSON *miles = cJSON_GetObjectItemCaseSensitive(root, "miles");
     const cJSON *since = cJSON_GetObjectItemCaseSensitive(root, "days_since");
 
-    // Null is a runner who has not run yet. Missing is a broken message.
-    r.ever_ran = !cJSON_IsNull(since);
+    // Null is that there has been none yet. Missing is a broken message.
+    r.ever = !cJSON_IsNull(since);
     bool ok = parse_date(cJSON_GetObjectItemCaseSensitive(root, "date"), &r.date) &&
               parse_miles(miles, "day", &r.day_mi) && parse_miles(miles, "week", &r.week_mi) &&
               parse_miles(miles, "month", &r.month_mi) && parse_miles(miles, "year", &r.year_mi) &&
-              (!r.ever_ran || parse_count(since, &r.days_since)) &&
+              (!r.ever || parse_count(since, &r.days_since)) &&
               parse_count(cJSON_GetObjectItemCaseSensitive(root, "streak"), &r.streak) &&
               parse_time(cJSON_GetObjectItemCaseSensitive(root, "read"), &r.read, &r.read_offset);
     cJSON_Delete(root);
@@ -124,6 +124,10 @@ bool fb_running_parse(const char *json, size_t len, fb_running_t *out)
 static bool parse_month(const cJSON *v, fb_month_t *out)
 {
     const cJSON *name = cJSON_GetObjectItemCaseSensitive(v, "month");
+    const cJSON *count = cJSON_GetObjectItemCaseSensitive(v, "runs");
+    if (count == NULL) {
+        count = cJSON_GetObjectItemCaseSensitive(v, "rides");
+    }
     int end = 0;
     return cJSON_IsString(name) &&
            sscanf(name->valuestring, "%4d-%2d%n", &out->year, &out->month, &end) == 2 &&
@@ -131,7 +135,7 @@ static bool parse_month(const cJSON *v, fb_month_t *out)
            date_is_real((fb_date_t){out->year, out->month, 1}) &&
            parse_miles(v, "miles", &out->miles) && parse_miles(v, "longest", &out->longest_mi) &&
            parse_miles(v, "year", &out->year_mi) &&
-           parse_count(cJSON_GetObjectItemCaseSensitive(v, "runs"), &out->runs) &&
+           parse_count(count, &out->count) &&
            parse_count(cJSON_GetObjectItemCaseSensitive(v, "active"), &out->active);
 }
 
@@ -160,7 +164,7 @@ bool fb_months_parse(const char *json, size_t len, fb_months_t *out)
     return ok;
 }
 
-bool fb_running_is_old(const fb_running_t *r, int64_t now)
+bool fb_numbers_is_old(const fb_numbers_t *r, int64_t now)
 {
     int64_t began = days_from_date(r->date) * DAY_S - r->read_offset;
     if (now == 0) {
@@ -171,17 +175,17 @@ bool fb_running_is_old(const fb_running_t *r, int64_t now)
     return now - r->read > FB_OLD_AFTER_S;
 }
 
-bool fb_running_has_new_run(const fb_running_t *before, const fb_running_t *now)
+bool fb_numbers_has_new(const fb_numbers_t *before, const fb_numbers_t *now)
 {
-    if (!now->ever_ran) {
+    if (!now->ever) {
         return false;
     }
-    return !before->ever_ran || now->days_since < before->days_since ||
+    return !before->ever || now->days_since < before->days_since ||
            // Miles come in hundredths.
            (now->date.year == before->date.year && now->year_mi > before->year_mi + 0.005f);
 }
 
-void fb_running_read_at(const fb_running_t *r, fb_date_t *date, int *hour, int *minute)
+void fb_numbers_read_at(const fb_numbers_t *r, fb_date_t *date, int *hour, int *minute)
 {
     int64_t local = r->read + r->read_offset;
     int64_t days = local / DAY_S;

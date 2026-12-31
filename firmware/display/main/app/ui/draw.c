@@ -13,6 +13,7 @@ static const rgb_t LINE = {44, 50, 62};
 static const rgb_t WHITE = {255, 255, 255};
 static const rgb_t LABEL = {150, 160, 178};
 static const rgb_t ACCENT = {80, 200, 160};
+static const rgb_t BIKING = {100, 170, 255};
 static const rgb_t AMBER = {255, 176, 32};
 static const rgb_t RED = {255, 72, 64};
 
@@ -147,18 +148,28 @@ void fb_format_miles(char *out, size_t size, float miles)
     }
 }
 
-void fb_format_as_of(char *out, size_t size, const fb_running_t *r)
+void fb_format_as_of(char *out, size_t size, const fb_numbers_t *r)
 {
     fb_date_t d;
     int h, m;
-    fb_running_read_at(r, &d, &h, &m);
+    fb_numbers_read_at(r, &d, &h, &m);
     snprintf(out, size, "as of %d/%d %02d:%02d", d.month, d.day, h, m);
 }
 
-static void draw_since(const band_t *band, const fb_running_t *r)
+// What is said of each sport.
+static const struct {
+    const char *title;
+    rgb_t color;
+    const char *last, *none, *count;
+} WORDS[FB_SPORTS] = {
+    [FB_RUNNING] = {"RUNNING", ACCENT, "last run", "no runs", "RUNS"},
+    [FB_BIKING] = {"BIKING", BIKING, "last ride", "no rides", "RIDES"},
+};
+
+static void draw_since(const band_t *band, fb_sport_t sport, const fb_numbers_t *r)
 {
     char n[12] = "-";
-    if (r->ever_ran) {
+    if (r->ever) {
         snprintf(n, sizeof(n), "%d", r->days_since);
     }
     const fb_font_t *font = &fb_font_huge;
@@ -171,8 +182,8 @@ static void draw_since(const band_t *band, const fb_running_t *r)
     // Whatever its size, its middle stays where it was.
     text(band, font, SINCE_X, 103 + font->digit_height / 2, CENTER, WHITE, n);
     text(band, &fb_font_text, SINCE_X, 176, CENTER, LABEL,
-         !r->ever_ran ? "no runs" : r->days_since == 1 ? "day since" : "days since");
-    text(band, &fb_font_text, SINCE_X, 196, CENTER, LABEL, r->ever_ran ? "last run" : "yet");
+         !r->ever ? WORDS[sport].none : r->days_since == 1 ? "day since" : "days since");
+    text(band, &fb_font_text, SINCE_X, 196, CENTER, LABEL, r->ever ? WORDS[sport].last : "yet");
 }
 
 static const char *const MONTHS[] = {"JAN", "FEB", "MAR", "APR", "MAY", "JUN",
@@ -188,7 +199,7 @@ static void draw_row(const band_t *band, int i, const char *label, const char *n
     text(band, &fb_font_number, RIGHT_EDGE - (unit_w + 4 > 22 ? unit_w + 4 : 22), y, RIGHT, WHITE, n);
 }
 
-static void draw_month(const band_t *band, const fb_month_t *m)
+static void draw_month(const band_t *band, fb_sport_t sport, const fb_month_t *m)
 {
     char n[16];
     fb_format_miles(n, sizeof(n), m->miles);
@@ -199,8 +210,8 @@ static void draw_month(const band_t *band, const fb_month_t *m)
     text(band, font, SINCE_X, 103 + font->digit_height / 2, CENTER, WHITE, n);
     text(band, &fb_font_text, SINCE_X, 176, CENTER, LABEL, "miles");
 
-    snprintf(n, sizeof(n), "%d", m->runs);
-    draw_row(band, 0, "RUNS", n, "");
+    snprintf(n, sizeof(n), "%d", m->count);
+    draw_row(band, 0, WORDS[sport].count, n, "");
     fb_format_miles(n, sizeof(n), m->longest_mi);
     draw_row(band, 1, "LONG", n, "mi"); // "LONGEST" leaves no room for 26.2
     snprintf(n, sizeof(n), "%d", m->active);
@@ -209,7 +220,7 @@ static void draw_month(const band_t *band, const fb_month_t *m)
     draw_row(band, 3, "YEAR", n, "mi");
 }
 
-static void draw_miles(const band_t *band, const fb_running_t *r)
+static void draw_miles(const band_t *band, const fb_numbers_t *r)
 {
     const struct {
         const char *label;
@@ -240,22 +251,22 @@ void fb_draw(const fb_view_t *view, int y0, int rows, uint16_t *pixels)
     memset(pixels, 0, (size_t)rows * FB_SCREEN_W * sizeof(*pixels));
     box(&band, 0, y0, FB_SCREEN_W, rows, GROUND);
 
-    text(&band, &fb_font_text, MARGIN, HEAD_Y, LEFT, ACCENT, "RUNNING");
+    text(&band, &fb_font_text, MARGIN, HEAD_Y, LEFT, WORDS[view->sport].color, WORDS[view->sport].title);
     box(&band, MARGIN, 38, FB_SCREEN_W - 2 * MARGIN, 1, LINE);
     box(&band, MARGIN, 206, FB_SCREEN_W - 2 * MARGIN, 1, LINE);
     draw_link(&band, view->link);
 
-    if (!view->has_running) {
+    if (!view->has_numbers) {
         text(&band, &fb_font_text, FB_SCREEN_W / 2, 128, CENTER, LABEL, "Waiting for the numbers");
         return;
     }
 
-    const fb_running_t *r = &view->running;
+    const fb_numbers_t *r = &view->numbers;
     char line[48];
     if (view->month != NULL) {
         snprintf(line, sizeof(line), "%s %d", MONTHS[(view->month->month - 1) % 12], view->month->year);
         text(&band, &fb_font_text, RIGHT_EDGE, HEAD_Y, RIGHT, WHITE, line);
-        draw_month(&band, view->month);
+        draw_month(&band, view->sport, view->month);
     } else {
         if (r->streak > 0) {
             snprintf(line, sizeof(line), "%d-day streak", r->streak);
@@ -263,11 +274,11 @@ void fb_draw(const fb_view_t *view, int y0, int rows, uint16_t *pixels)
             snprintf(line, sizeof(line), "no streak");
         }
         text(&band, &fb_font_text, RIGHT_EDGE, HEAD_Y, RIGHT, r->streak > 0 ? WHITE : LABEL, line);
-        draw_since(&band, r);
+        draw_since(&band, view->sport, r);
         draw_miles(&band, r);
     }
 
-    bool old = fb_running_is_old(r, view->now);
+    bool old = fb_numbers_is_old(r, view->now);
     fb_format_as_of(line, sizeof(line), r);
     text(&band, &fb_font_text, MARGIN, FOOT_Y, LEFT, old ? AMBER : LABEL, line);
 }

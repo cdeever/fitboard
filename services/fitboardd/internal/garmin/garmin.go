@@ -316,3 +316,15 @@ func (a Activity) IsRun() bool {
 	}
 	return false
 }
+
+// IsRide says whether Garmin's label is one of its kinds of cycling, indoors
+// and electric included (ADR-0007).
+func (a Activity) IsRide() bool {
+	switch a.Type {
+	case "cycling", "road_biking", "mountain_biking", "gravel_cycling", "cyclocross", "downhill_biking",
+		"enduro_mtb", "track_cycling", "recumbent_cycling", "bmx", "indoor_cycling", "virtual_ride",
+		"e_bike_fitness", "e_bike_mountain", "e_enduro_mtb":
+		return true
+	}
+	return false
+}

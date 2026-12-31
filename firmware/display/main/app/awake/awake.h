@@ -28,8 +28,9 @@ void fb_awake_touch(fb_awake_t *a, bool pressed, int64_t now_ms);
 
 void fb_awake_link(fb_awake_t *a, bool up, int64_t now_ms);
 
-// fb_awake_numbers says that a message came, and whether it has a new run.
-void fb_awake_numbers(fb_awake_t *a, bool new_run, int64_t now_ms);
+// fb_awake_numbers says that a message came, and whether it has a new run
+// or ride.
+void fb_awake_numbers(fb_awake_t *a, bool is_new, int64_t now_ms);
 
 // fb_awake_tick says whether the display should be asleep now.
 bool fb_awake_tick(fb_awake_t *a, int64_t now_ms);
