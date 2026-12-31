@@ -27,10 +27,10 @@ void fb_awake_link(fb_awake_t *a, bool up, int64_t now_ms)
     a->lost = !up;
 }
 
-void fb_awake_numbers(fb_awake_t *a, bool new_run, int64_t now_ms)
+void fb_awake_numbers(fb_awake_t *a, bool is_new, int64_t now_ms)
 {
     // The first are what it stayed lit for; they are seen for a while too.
-    if (new_run || !a->has_numbers) {
+    if (is_new || !a->has_numbers) {
         wake(a, now_ms);
     }
     a->has_numbers = true;

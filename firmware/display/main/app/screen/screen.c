@@ -17,11 +17,18 @@
 static const char *TAG = "screen";
 
 static SemaphoreHandle_t lock;
-static fb_view_t shown = {.link = FB_LINK_NO_WIFI}; // guarded by lock
-static fb_awake_t awake;                            // guarded by lock
-static fb_months_t months;                          // guarded by lock
-static int back;                                    // months; 0 is now. Guarded by lock
 static TaskHandle_t task;
+
+// All of these are guarded by lock.
+static struct {
+    bool has_numbers;
+    fb_numbers_t numbers;
+    fb_months_t months;
+} sports[FB_SPORTS];
+static fb_link_t link_now = FB_LINK_NO_WIFI;
+static fb_awake_t awake;
+static fb_sport_t sport; // which is shown
+static int back;         // and which month of it: 0 is now
 
 static int64_t now_ms(void)
 {
@@ -42,12 +49,18 @@ static void draw(const fb_view_t *view)
 static fb_view_t snapshot(fb_month_t *month)
 {
     xSemaphoreTake(lock, portMAX_DELAY);
-    fb_view_t view = shown;
-    if (back > months.count) {
-        back = months.count;
+    fb_view_t view = {
+        .sport = sport,
+        .has_numbers = sports[sport].has_numbers,
+        .numbers = sports[sport].numbers,
+        .link = link_now,
+    };
+    const fb_months_t *months = &sports[sport].months;
+    if (back > months->count) {
+        back = months->count;
     }
     if (back > 0) {
-        *month = months.months[back - 1];
+        *month = months->months[back - 1];
         view.month = month;
     }
     xSemaphoreGive(lock);
@@ -57,7 +70,7 @@ static fb_view_t snapshot(fb_month_t *month)
 
 static bool is_old(const fb_view_t *view)
 {
-    return view->has_running && fb_running_is_old(&view->running, view->now);
+    return view->has_numbers && fb_numbers_is_old(&view->numbers, view->now);
 }
 
 // read_touch says whether the panel is pressed, and where.
@@ -90,6 +103,26 @@ static bool read_touch(int *x, int *y)
     return true;
 }
 
+// move goes where a swipe leads, and says whether that is somewhere else. The
+// caller holds the lock.
+static bool move(fb_swiped_t swiped)
+{
+    fb_sport_t was = sport;
+    int was_back = back;
+    // The finger pulls the screen along: the past is to the left of now, and
+    // biking is below running.
+    if (swiped == FB_SWIPE_RIGHT && back < sports[sport].months.count) {
+        back++;
+    } else if (swiped == FB_SWIPE_LEFT && back > 0) {
+        back--;
+    } else if (swiped == FB_SWIPE_UP && sport + 1 < FB_SPORTS) {
+        sport++; // the month stays, to be compared
+    } else if (swiped == FB_SWIPE_DOWN && sport > 0) {
+        sport--;
+    }
+    return sport != was || back != was_back;
+}
+
 static void screen_task(void *arg)
 {
     (void)arg;
@@ -108,7 +141,7 @@ static void screen_task(void *arg)
         int x = 0, y = 0;
         bool pressed = read_touch(&x, &y);
         bool was_down = swipe.down;
-        int swiped = fb_swipe_reading(&swipe, pressed, x, y, dark, now_ms());
+        fb_swiped_t swiped = fb_swipe_reading(&swipe, pressed, x, y, dark, now_ms());
         if (swipe.down && !was_down) {
             ESP_LOGI(TAG, "touch at %d,%d", x, y);
         }
@@ -116,15 +149,18 @@ static void screen_task(void *arg)
         xSemaphoreTake(lock, portMAX_DELAY);
         fb_awake_touch(&awake, pressed, now_ms());
         bool asleep = fb_awake_tick(&awake, now_ms());
-        int want = asleep ? 0 : back - swiped; // left is back in time
-        if (want >= 0 && want <= months.count && want != back) {
-            back = want;
+        if (asleep) {
+            sport = FB_RUNNING;
+            back = 0;
+        } else if (move(swiped)) {
             changed = true;
         }
-        int at = back;
+        fb_sport_t at = sport;
+        int at_back = back;
         xSemaphoreGive(lock);
-        if (swiped != 0) {
-            ESP_LOGI(TAG, "swiped %s: %d months back", swiped < 0 ? "left" : "right", at);
+        if (swiped != FB_SWIPE_NONE) {
+            static const char *const WAYS[] = {"", "left", "right", "up", "down"};
+            ESP_LOGI(TAG, "swiped %s: sport %d, %d months back", WAYS[swiped], (int)at, at_back);
         }
 
         if (asleep) {
@@ -165,25 +201,26 @@ esp_err_t fb_screen_start(void)
     return ESP_OK;
 }
 
-void fb_screen_running(const fb_running_t *running)
+void fb_screen_numbers(fb_sport_t of, const fb_numbers_t *numbers)
 {
     xSemaphoreTake(lock, portMAX_DELAY);
-    bool new_run = shown.has_running && fb_running_has_new_run(&shown.running, running);
-    shown.running = *running;
-    shown.has_running = true;
-    fb_awake_numbers(&awake, new_run, now_ms());
-    if (new_run) {
-        back = 0; // it is what there is to see
+    bool is_new = sports[of].has_numbers && fb_numbers_has_new(&sports[of].numbers, numbers);
+    sports[of].numbers = *numbers;
+    sports[of].has_numbers = true;
+    fb_awake_numbers(&awake, is_new, now_ms());
+    if (is_new) {
+        sport = of; // it is what there is to see
+        back = 0;
     }
     xSemaphoreGive(lock);
     xTaskNotifyGive(task);
 }
 
-void fb_screen_months(const fb_months_t *now)
+void fb_screen_months(fb_sport_t of, const fb_months_t *now)
 {
     xSemaphoreTake(lock, portMAX_DELAY);
-    months = *now;
-    bool seen = back > 0;
+    sports[of].months = *now;
+    bool seen = sport == of && back > 0;
     xSemaphoreGive(lock);
     if (seen) {
         xTaskNotifyGive(task);
@@ -193,8 +230,8 @@ void fb_screen_months(const fb_months_t *now)
 void fb_screen_link(fb_link_t link)
 {
     xSemaphoreTake(lock, portMAX_DELAY);
-    bool changed = shown.link != link;
-    shown.link = link;
+    bool changed = link_now != link;
+    link_now = link;
     fb_awake_link(&awake, link == FB_LINK_UP, now_ms());
     xSemaphoreGive(lock);
     if (changed) {

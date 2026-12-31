@@ -1,13 +1,13 @@
 # fitboardd
 
 Fitboard's backend. It copies the owner's activities from Garmin's
-Personal API into a SQLite file, works out the six numbers the running screen
-shows, and sends them to the MQTT broker for the display.
+Personal API into a SQLite file, works out the six numbers each sport's screen
+shows, running's and biking's, and sends them to the MQTT broker for the display.
 
 ```bash
 make check                          # no test calls Garmin
 make once                           # read once, into fitboard.db
-make show                           # the six numbers; ON=2026-07-04 for a past day
+make show                           # each sport's six numbers; ON=2026-07-04 for a past day
 make run                            # keep reading
 ```
 
@@ -20,7 +20,7 @@ make run                            # keep reading
 | `FB_MQTT_ADDRESS` | the broker, as `host:port`; nothing is sent unless set, and then the rest are needed |
 | `FB_MQTT_USERNAME`, `FB_MQTT_PASSWORD_FILE` | the broker account |
 | `FB_MQTT_CA_FILE` | the root certificate the broker's chains to |
-| `FB_MQTT_TOPIC` | where the running screen's message goes; past months go to the same with `-months` after it |
+| `FB_MQTT_TOPIC` | where the running screen's message goes, ending in `/running`; the others go beside it, as `running-months`, `biking` and `biking-months` |
 
 - **The last seven days are read each time, and the whole history once a
   day**, so an activity corrected or deleted in Garmin Connect follows here.
@@ -52,7 +52,8 @@ itself from Garmin.
 
 The messages, and when they are sent:
 [ADR-0003](../../docs/content/docs/architecture/decisions/0003-one-retained-message-per-screen.md),
-[ADR-0006](../../docs/content/docs/architecture/decisions/0006-past-months-by-swiping.md).
+[ADR-0006](../../docs/content/docs/architecture/decisions/0006-past-months-by-swiping.md),
+[ADR-0007](../../docs/content/docs/architecture/decisions/0007-biking-below-running.md).
 
 Why it is Go and SQLite:
 [ADR-0001](../../docs/content/docs/architecture/decisions/0001-the-backend-is-one-go-program.md),

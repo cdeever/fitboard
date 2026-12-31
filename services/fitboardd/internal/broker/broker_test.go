@@ -22,8 +22,12 @@ func TestSettings(t *testing.T) {
 	if _, err := FromEnv(); err == nil {
 		t.Error("a missing topic was accepted")
 	}
-	set("broker:8883", "t")
-	if s, err := FromEnv(); err != nil || s.Topic != "t" || s.Username != "u" {
+	set("broker:8883", "t/display/biking")
+	if _, err := FromEnv(); err == nil {
+		t.Error("a topic that is not the running screen's was accepted")
+	}
+	set("broker:8883", "t/display/running")
+	if s, err := FromEnv(); err != nil || s.Topic != "t/display/running" || s.Username != "u" {
 		t.Errorf("got %+v, %v", s, err)
 	}
 }

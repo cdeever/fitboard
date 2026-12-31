@@ -10,33 +10,34 @@ import (
 
 const metresPerMile = 1609.344
 
-// Running is what the running screen shows.
-type Running struct {
+// Sport is what the screen of one sport shows.
+type Sport struct {
 	// Miles since the start of the day, the week (Sunday), the month and
 	// the year.
 	Day, Week, Month, Year float64
-	// EverRan is false when there is no run at all, and DaysSince then says
+	// Ever is false when there has been none at all, and DaysSince then says
 	// nothing.
-	EverRan bool
-	// DaysSince is the days since the last run: 0 on the day of one.
+	Ever bool
+	// DaysSince is the days since the last one: 0 on the day of one.
 	DaysSince int
 	// Streak is the days in a row with an activity of any sport. A day not
 	// yet over does not break it.
 	Streak int
 }
 
-// At works out the numbers as they stand at now, in now's time zone.
+// At works out a sport's numbers as they stand at now, in now's time zone. is
+// says which activities are of the sport.
 //
 // An activity belongs to the date on the clock where it happened, as in
 // Garmin Connect. One that has started counts today at the latest, though
 // it was tomorrow already where it happened.
-func At(activities []garmin.Activity, now time.Time) Running {
+func At(activities []garmin.Activity, now time.Time, is func(garmin.Activity) bool) Sport {
 	today := date(now)
 	week := today.AddDate(0, 0, -int(today.Weekday()))
 	month := today.AddDate(0, 0, 1-today.Day())
 	year := time.Date(today.Year(), 1, 1, 0, 0, 0, 0, time.UTC)
 
-	var r Running
+	var r Sport
 	var last time.Time
 	active := map[time.Time]bool{}
 	for _, a := range activities {
@@ -45,11 +46,11 @@ func At(activities []garmin.Activity, now time.Time) Running {
 			continue
 		}
 		active[day] = true
-		if !a.IsRun() {
+		if !is(a) {
 			continue
 		}
-		if !r.EverRan || day.After(last) {
-			r.EverRan, last = true, day
+		if !r.Ever || day.After(last) {
+			r.Ever, last = true, day
 		}
 		miles := a.Metres / metresPerMile
 		if !day.Before(year) {
@@ -65,7 +66,7 @@ func At(activities []garmin.Activity, now time.Time) Running {
 			r.Day += miles
 		}
 	}
-	if r.EverRan {
+	if r.Ever {
 		r.DaysSince = int(today.Sub(last).Hours() / 24)
 	}
 	day := today
@@ -82,8 +83,8 @@ func At(activities []garmin.Activity, now time.Time) Running {
 type Month struct {
 	First time.Time // its first day, in UTC
 	Miles float64
-	Runs  int
-	// Longest is the miles of its longest run.
+	Count int // its runs, or rides
+	// Longest is the miles of the longest of them.
 	Longest float64
 	// Active is its days with an activity of any sport.
 	Active int
@@ -92,8 +93,8 @@ type Month struct {
 }
 
 // Months sums up the n months before now's, newest first. An activity belongs
-// to a day, and a run is a run, as in At.
-func Months(activities []garmin.Activity, now time.Time, n int) []Month {
+// to a day, and to the sport, as in At.
+func Months(activities []garmin.Activity, now time.Time, n int, is func(garmin.Activity) bool) []Month {
 	today := date(now)
 	months := make([]Month, n)
 	active := make([]map[time.Time]bool, n)
@@ -112,16 +113,16 @@ func Months(activities []garmin.Activity, now time.Time, n int) []Month {
 			if day.Year() != m.First.Year() || day.Month() > m.First.Month() {
 				continue
 			}
-			if a.IsRun() {
+			if is(a) {
 				m.Year += miles
 			}
 			if day.Month() != m.First.Month() {
 				continue
 			}
 			active[i][day] = true
-			if a.IsRun() {
+			if is(a) {
 				m.Miles += miles
-				m.Runs++
+				m.Count++
 				m.Longest = max(m.Longest, miles)
 			}
 		}

@@ -4,16 +4,17 @@
 
 #include "sdkconfig.h"
 
-// The running screen's message, retained (ADR-0003).
+// Each sport's numbers now, and its months gone by, all retained (ADR-0003,
+// ADR-0006, ADR-0007).
 #define FB_TOPIC_RUNNING CONFIG_FB_TOPIC_PREFIX "/display/running"
-
-// The months gone by, retained (ADR-0006).
-#define FB_TOPIC_MONTHS CONFIG_FB_TOPIC_PREFIX "/display/running-months"
+#define FB_TOPIC_RUNNING_MONTHS CONFIG_FB_TOPIC_PREFIX "/display/running-months"
+#define FB_TOPIC_BIKING CONFIG_FB_TOPIC_PREFIX "/display/biking"
+#define FB_TOPIC_BIKING_MONTHS CONFIG_FB_TOPIC_PREFIX "/display/biking-months"
 
 // The display's key events: `<tenant>/log/<device>`, Deevnet IoTaaS's shape.
 #define FB_TOPIC_LOG CONFIG_FB_TOPIC_PREFIX "/log/" CONFIG_FB_DISPLAY_ID
 
-// The larger of the two, the months, is about two kilobytes.
+// The larger kind, the months, is about two kilobytes.
 #define FB_MAX_MESSAGE_BYTES 4096
 
 #define FB_EVENT_QUEUE_LEN 16

@@ -13,7 +13,7 @@
 #include <stdint.h>
 
 #include "fonts.h"
-#include "running.h"
+#include "numbers.h"
 
 #define FB_SCREEN_W 320
 #define FB_SCREEN_H 240
@@ -28,11 +28,12 @@ typedef enum {
 } fb_link_t;
 
 typedef struct {
-    bool has_running; // false until a message has been read
-    fb_running_t running;
+    bool has_numbers; // false until a message has been read
+    fb_numbers_t numbers;
     const fb_month_t *month; // a month gone by to show in its place, or NULL
     fb_link_t link;
     int64_t now; // seconds since 1970, or 0 when it is not known
+    fb_sport_t sport;
 } fb_view_t;
 
 // fb_draw paints rows y0 to y0 + rows of the screen into band, which is
@@ -46,4 +47,4 @@ void fb_format_miles(char *out, size_t size, float miles);
 
 // What the foot of the screen says the numbers are from: month/day, and a
 // 24-hour clock.
-void fb_format_as_of(char *out, size_t size, const fb_running_t *r);
+void fb_format_as_of(char *out, size_t size, const fb_numbers_t *r);

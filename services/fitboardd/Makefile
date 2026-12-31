@@ -19,13 +19,13 @@ help:
 	@echo "  test    unit tests; none calls Garmin"
 	@echo "  check   fmt check, vet, and the tests"
 	@echo "  once    read Garmin once into DB=$(DB), with the key in KEY="
-	@echo "  show    print the running numbers from DB; ON=2026-07-04 for a past day"
+	@echo "  show    print the numbers from DB; ON=2026-07-04 for a past day"
 	@echo "  run     keep reading, every 15 minutes"
 	@echo
 	@echo "On the workload, $(HOST):"
 	@echo "  deploy  build for it, install under systemd, and restart"
 	@echo "  key     asks for the Garmin key, writes it to OpenBao, and deploys"
-	@echo "  status  the service, and the running numbers from its store"
+	@echo "  status  the service, and the numbers from its store"
 	@echo "  logs    follow its log"
 
 build:

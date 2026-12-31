@@ -228,3 +228,12 @@ func TestWhatIsARun(t *testing.T) {
 		}
 	}
 }
+
+func TestWhatIsARide(t *testing.T) {
+	for kind, want := range map[string]bool{"cycling": true, "indoor_cycling": true, "mountain_biking": true,
+		"road_biking": true, "virtual_ride": true, "running": false, "transition_v2": false, "motorcycling": false} {
+		if got := (Activity{Type: kind}).IsRide(); got != want {
+			t.Errorf("%s: %v", kind, got)
+		}
+	}
+}

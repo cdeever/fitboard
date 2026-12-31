@@ -32,7 +32,7 @@ void fb_event_escape(const char *src, char *dst, size_t dst_len);
 // fb_event_format writes one event into line and returns its length, or 0 if
 // it does not fit in cap bytes.
 //
-//   event       dotted name, e.g. "running.rejected" - the field to filter on
+//   event       dotted name, e.g. "numbers.rejected" - the field to filter on
 //   msg         the sentence for people; escaped here, and cut short if long
 //   uptime_ms   the screen has no clock, so the store dates each event on
 //               arrival; this orders the ones that queued while it was offline

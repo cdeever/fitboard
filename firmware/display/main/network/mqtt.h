@@ -1,4 +1,4 @@
-// The broker: two retained messages read, and the display's events sent.
+// The broker: the retained messages read, and the display's events sent.
 #pragma once
 
 #include "esp_err.h"

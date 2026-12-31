@@ -28,7 +28,7 @@ const minEvery = time.Minute
 
 func main() {
 	once := flag.Bool("once", false, "read once and exit")
-	show := flag.Bool("show", false, "print the running screen's numbers from the store, asking Garmin nothing")
+	show := flag.Bool("show", false, "print each screen's numbers from the store, asking Garmin nothing")
 	on := flag.String("on", "", "with -show, the numbers as they stood at the end of this day (YYYY-MM-DD)")
 	flag.Parse()
 	var err error
@@ -95,14 +95,19 @@ func printNumbers(on string) error {
 	if err != nil {
 		return err
 	}
-	n := numbers.At(activities, now)
-	since := "never ran"
-	if n.EverRan {
-		since = fmt.Sprint(n.DaysSince)
+	for _, s := range []struct {
+		name, one string
+		is        func(garmin.Activity) bool
+	}{{"Running", "run", garmin.Activity.IsRun}, {"Biking", "ride", garmin.Activity.IsRide}} {
+		n := numbers.At(activities, now, s.is)
+		since := "never"
+		if n.Ever {
+			since = fmt.Sprint(n.DaysSince)
+		}
+		fmt.Printf("%s, %s\n\n", s.name, now.Format("Monday 2006-01-02 15:04 MST"))
+		fmt.Printf("  day    %8.2f mi\n  week   %8.2f mi\n  month  %8.2f mi\n  year   %8.2f mi\n\n", n.Day, n.Week, n.Month, n.Year)
+		fmt.Printf("  days since last %-4s  %s\n  active-day streak     %d\n\n", s.one, since, n.Streak)
 	}
-	fmt.Printf("Running, %s\n\n", now.Format("Monday 2006-01-02 15:04 MST"))
-	fmt.Printf("  day    %8.2f mi\n  week   %8.2f mi\n  month  %8.2f mi\n  year   %8.2f mi\n\n", n.Day, n.Week, n.Month, n.Year)
-	fmt.Printf("  days since last run  %s\n  active-day streak    %d\n\n", since, n.Streak)
 	fmt.Printf("Garmin last read %s\n", read.In(tz).Format("2006-01-02 15:04 MST"))
 	return nil
 }
