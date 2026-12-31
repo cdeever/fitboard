@@ -8,7 +8,7 @@ variable "tenant_name" {
 
 variable "devices" {
   type        = list(string)
-  default     = ["pico-1"]
+  default     = ["display-1"]
   description = "Your devices, by name. Each gets a registry entry and a broker account."
 }
 
