@@ -1,4 +1,5 @@
-// Fitboardd reads the owner's activities from Garmin and keeps them.
+// Fitboardd reads the owner's activities from Garmin, keeps them, and works
+// out the numbers the display shows.
 package main
 
 import (
@@ -11,8 +12,10 @@ import (
 	"os/signal"
 	"syscall"
 	"time"
+	_ "time/tzdata" // a workload may have none
 
 	"github.com/cdeever/fitboard/services/fitboardd/internal/garmin"
+	"github.com/cdeever/fitboard/services/fitboardd/internal/numbers"
 	"github.com/cdeever/fitboard/services/fitboardd/internal/reader"
 	"github.com/cdeever/fitboard/services/fitboardd/internal/store"
 )
@@ -22,11 +25,83 @@ const minEvery = time.Minute
 
 func main() {
 	once := flag.Bool("once", false, "read once and exit")
+	show := flag.Bool("show", false, "print the running screen's numbers from the store, asking Garmin nothing")
+	on := flag.String("on", "", "with -show, the numbers as they stood at the end of this day (YYYY-MM-DD)")
 	flag.Parse()
-	if err := run(*once); err != nil {
+	var err error
+	if *show {
+		err = printNumbers(*on)
+	} else {
+		err = run(*once)
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "fitboardd:", err)
 		os.Exit(1)
 	}
+}
+
+// openStore opens the store the settings name.
+func openStore() (*store.Store, error) {
+	path := os.Getenv("FB_DB")
+	if path == "" {
+		return nil, errors.New("FB_DB names no file")
+	}
+	return store.Open(path)
+}
+
+// zone is the owner's time zone: the machine's, unless it is set.
+func zone() (*time.Location, error) {
+	name := os.Getenv("FB_TZ")
+	if name == "" {
+		return time.Local, nil
+	}
+	l, err := time.LoadLocation(name)
+	if err != nil {
+		return nil, fmt.Errorf("FB_TZ: %w", err)
+	}
+	return l, nil
+}
+
+func printNumbers(on string) error {
+	tz, err := zone()
+	if err != nil {
+		return err
+	}
+	now := time.Now().In(tz)
+	if on != "" {
+		day, err := time.ParseInLocation(time.DateOnly, on, tz)
+		if err != nil {
+			return fmt.Errorf("-on: %w", err)
+		}
+		now = day.AddDate(0, 0, 1).Add(-time.Second)
+	}
+	st, err := openStore()
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	ctx := context.Background()
+	read, err := st.LastRead(ctx)
+	if err != nil {
+		return err
+	}
+	if read.IsZero() {
+		return errors.New("the store is empty; read Garmin first, with -once")
+	}
+	activities, err := st.Activities(ctx)
+	if err != nil {
+		return err
+	}
+	n := numbers.At(activities, now)
+	since := "never ran"
+	if n.EverRan {
+		since = fmt.Sprint(n.DaysSince)
+	}
+	fmt.Printf("Running, %s\n\n", now.Format("Monday 2006-01-02 15:04 MST"))
+	fmt.Printf("  day    %8.2f mi\n  week   %8.2f mi\n  month  %8.2f mi\n  year   %8.2f mi\n\n", n.Day, n.Week, n.Month, n.Year)
+	fmt.Printf("  days since last run  %s\n  active-day streak    %d\n\n", since, n.Streak)
+	fmt.Printf("Garmin last read %s\n", read.In(tz).Format("2006-01-02 15:04 MST"))
+	return nil
 }
 
 func run(once bool) error {
@@ -38,10 +113,6 @@ func run(once bool) error {
 	if err != nil {
 		return err
 	}
-	path := os.Getenv("FB_DB")
-	if path == "" {
-		return errors.New("FB_DB names no file")
-	}
 	every := 15 * time.Minute
 	if v := os.Getenv("FB_POLL"); v != "" {
 		if every, err = time.ParseDuration(v); err != nil {
@@ -51,7 +122,7 @@ func run(once bool) error {
 			return fmt.Errorf("FB_POLL is %v; the least is %v", every, minEvery)
 		}
 	}
-	st, err := store.Open(path)
+	st, err := openStore()
 	if err != nil {
 		return err
 	}

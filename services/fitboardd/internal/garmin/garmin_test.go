@@ -219,3 +219,12 @@ func TestAnActivityWithoutAStartIsAnError(t *testing.T) {
 		t.Fatal("no error")
 	}
 }
+
+func TestWhatIsARun(t *testing.T) {
+	for kind, want := range map[string]bool{"running": true, "treadmill_running": true, "trail_running": true,
+		"walking": false, "cycling": false, "multi_sport": false, "transition_v2": false} {
+		if got := (Activity{Type: kind}).IsRun(); got != want {
+			t.Errorf("%s: %v", kind, got)
+		}
+	}
+}
