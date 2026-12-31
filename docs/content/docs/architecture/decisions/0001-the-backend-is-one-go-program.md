@@ -7,7 +7,7 @@ weight: 1
 
 | | |
 |---|---|
-| **Status** | Proposed |
+| **Status** | Accepted 2026-12-31 |
 | **Date** | 2026-12-31 |
 | **Scope** | The language of fitboard's backend, and how it reaches Garmin. Not where activities are kept ([ADR-0002](0002-activities-are-kept-in-sqlite.md)), nor the message sent to the display, nor the display's firmware. |
 
@@ -64,3 +64,7 @@ where the work leans on its libraries; adding up miles does not.
 ## What would settle it
 
 The owner accepting it. The calls themselves are already known to work.
+
+**Accepted, 2026-12-31.** Building the reader the same day found a third call
+to be needed: Garmin lists a triathlon as one `multi_sport` activity, and
+only its detail names the legs, which are read one by one.
