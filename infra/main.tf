@@ -50,8 +50,8 @@ resource "deevnet_iot_broker_account" "dev" {
   tenant    = deevnet_tenant.this.name
   name      = each.key
   device    = deevnet_iot_device.dev[each.key].name
-  publish   = ["sensors/${each.key}/telemetry", "log/${each.key}"]
-  subscribe = ["sensors/${each.key}/command"]
+  publish   = ["log/${each.key}"]
+  subscribe = ["display/+"] # one topic per screen (ADR-0003)
 }
 
 # --- The backend -------------------------------------------------------------------
@@ -59,10 +59,9 @@ resource "deevnet_iot_broker_account" "dev" {
 # Its broker account is the app's login everywhere it runs: on the workload,
 # on your computer, and later on a Pi of your own, with the same password.
 resource "deevnet_iot_broker_account" "backend" {
-  tenant    = deevnet_tenant.this.name
-  name      = "backend"
-  subscribe = ["sensors/+/telemetry"]
-  publish   = ["sensors/+/command"]
+  tenant  = deevnet_tenant.this.name
+  name    = "backend"
+  publish = ["display/+"]
 }
 
 # A VM to run it on. Optional: a backend on your computer needs none, and a VM

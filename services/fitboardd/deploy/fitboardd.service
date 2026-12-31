@@ -12,6 +12,11 @@ Environment=FB_DB=/var/lib/fitboardd/fitboard.db
 # Only the agent and root can read the key; systemd hands the service a copy.
 LoadCredential=garmin-key:/run/fitboardd-secrets/garmin-key
 Environment=FB_GARMIN_KEY_FILE=%d/garmin-key
+# Where the broker is and who we are to it; the password is apart.
+EnvironmentFile=/etc/fitboardd/broker.env
+Environment=FB_MQTT_CA_FILE=/etc/fitboardd/deevnet-root-ca.pem
+LoadCredential=mqtt-password:/etc/fitboardd/mqtt-password
+Environment=FB_MQTT_PASSWORD_FILE=%d/mqtt-password
 # Failed reads are retried by the program. This is for a crash, and slow so
 # that a crash loop does not press on Garmin.
 Restart=on-failure
