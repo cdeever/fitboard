@@ -21,6 +21,7 @@ import (
 	"github.com/cdeever/fitboard/services/fitboardd/internal/reader"
 	"github.com/cdeever/fitboard/services/fitboardd/internal/screen"
 	"github.com/cdeever/fitboard/services/fitboardd/internal/store"
+	"github.com/cdeever/fitboard/services/fitboardd/internal/tiles"
 )
 
 // minEvery keeps a mistyped setting from asking Garmin without pause.
@@ -107,6 +108,18 @@ func printNumbers(on string) error {
 		fmt.Printf("%s, %s\n\n", s.name, now.Format("Monday 2006-01-02 15:04 MST"))
 		fmt.Printf("  day    %8.2f mi\n  week   %8.2f mi\n  month  %8.2f mi\n  year   %8.2f mi\n\n", n.Day, n.Week, n.Month, n.Year)
 		fmt.Printf("  days since last %-4s  %s\n  active-day streak     %d\n\n", s.one, since, n.Streak)
+	}
+	fmt.Printf("Tiles%19s %8s %8s %8s\n\n", "days since", "week", "month", "year")
+	for _, p := range tiles.Pages {
+		for _, t := range p {
+			n := t.At(activities, now)
+			since := "never"
+			if n.Ever {
+				since = fmt.Sprint(n.DaysSince)
+			}
+			fmt.Printf("  %-14s %7s %8.1f %8.1f %8.1f %-6s %s\n", t.Name, since, n.Week, n.Month, n.Year, t.Unit, t.LastRace(activities, now))
+		}
+		fmt.Println()
 	}
 	fmt.Printf("Garmin last read %s\n", read.In(tz).Format("2006-01-02 15:04 MST"))
 	return nil

@@ -18,7 +18,7 @@ import (
 )
 
 // version is the schema's. A file of any other version is emptied.
-const version = 1
+const version = 2
 
 const schema = `
 DROP TABLE IF EXISTS activity;
@@ -30,7 +30,9 @@ CREATE TABLE activity (
 	local   TEXT NOT NULL,
 	start   INTEGER NOT NULL,
 	metres  REAL NOT NULL,
-	seconds REAL NOT NULL
+	seconds REAL NOT NULL,
+	race    INTEGER NOT NULL,
+	name    TEXT NOT NULL
 );
 CREATE INDEX activity_listed ON activity (listed);
 CREATE TABLE read (whole INTEGER PRIMARY KEY, at INTEGER NOT NULL);
@@ -110,8 +112,8 @@ func (s *Store) Replace(ctx context.Context, from string, activities []garmin.Ac
 		// OR REPLACE: one whose date was moved in Garmin may still be here
 		// under its old date.
 		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO activity
-			(id, type, listed, local, start, metres, seconds) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			a.ID, a.Type, a.Listed, a.Local, a.Start.Unix(), a.Metres, a.Seconds); err != nil {
+			(id, type, listed, local, start, metres, seconds, race, name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			a.ID, a.Type, a.Listed, a.Local, a.Start.Unix(), a.Metres, a.Seconds, a.Race, a.Name); err != nil {
 			return err
 		}
 	}
@@ -125,7 +127,7 @@ func (s *Store) Replace(ctx context.Context, from string, activities []garmin.Ac
 // Activities returns every activity, oldest first.
 func (s *Store) Activities(ctx context.Context) ([]garmin.Activity, error) {
 	rows, err := s.db.QueryContext(ctx,
-		"SELECT id, type, listed, local, start, metres, seconds FROM activity ORDER BY start, id")
+		"SELECT id, type, listed, local, start, metres, seconds, race, name FROM activity ORDER BY start, id")
 	if err != nil {
 		return nil, err
 	}
@@ -134,7 +136,7 @@ func (s *Store) Activities(ctx context.Context) ([]garmin.Activity, error) {
 	for rows.Next() {
 		var a garmin.Activity
 		var start int64
-		if err := rows.Scan(&a.ID, &a.Type, &a.Listed, &a.Local, &start, &a.Metres, &a.Seconds); err != nil {
+		if err := rows.Scan(&a.ID, &a.Type, &a.Listed, &a.Local, &start, &a.Metres, &a.Seconds, &a.Race, &a.Name); err != nil {
 			return nil, err
 		}
 		a.Start = time.Unix(start, 0).UTC()

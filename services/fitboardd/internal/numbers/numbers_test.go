@@ -48,23 +48,23 @@ func check(t *testing.T, got, want Sport) {
 func TestTheWeekStartsOnSunday(t *testing.T) {
 	// 2027-01-10 is a Sunday.
 	a := []garmin.Activity{ran("2027-01-09 08:00", 5), ran("2027-01-10 08:00", 3)}
-	check(t, At(a, moment("2027-01-09 23:59", home), run), Sport{Day: 5, Week: 5, Month: 5, Year: 5, Ever: true, Streak: 1})
-	check(t, At(a, moment("2027-01-10 09:00", home), run), Sport{Day: 3, Week: 3, Month: 8, Year: 8, Ever: true, Streak: 2})
-	check(t, At(a, moment("2027-01-16 09:00", home), run), Sport{Week: 3, Month: 8, Year: 8, Ever: true, DaysSince: 6})
-	check(t, At(a, moment("2027-01-17 00:00", home), run), Sport{Month: 8, Year: 8, Ever: true, DaysSince: 7})
+	check(t, At(a, moment("2027-01-09 23:59", home), run), Sport{Sums: Sums{Day: 5, Week: 5, Month: 5, Year: 5, Ever: true}, Streak: 1})
+	check(t, At(a, moment("2027-01-10 09:00", home), run), Sport{Sums: Sums{Day: 3, Week: 3, Month: 8, Year: 8, Ever: true}, Streak: 2})
+	check(t, At(a, moment("2027-01-16 09:00", home), run), Sport{Sums: Sums{Week: 3, Month: 8, Year: 8, Ever: true, DaysSince: 6}})
+	check(t, At(a, moment("2027-01-17 00:00", home), run), Sport{Sums: Sums{Month: 8, Year: 8, Ever: true, DaysSince: 7}})
 }
 
 func TestTheNewYearKeepsTheWeek(t *testing.T) {
 	// 2027-01-01 is a Friday.
 	a := []garmin.Activity{ran("2026-12-26 08:00", 9), ran("2026-12-28 08:00", 4), ran("2026-12-31 23:30", 2)}
-	check(t, At(a, moment("2026-12-31 23:59", home), run), Sport{Day: 2, Week: 6, Month: 15, Year: 15, Ever: true, Streak: 1})
-	check(t, At(a, moment("2027-01-01 00:00", home), run), Sport{Week: 6, Ever: true, DaysSince: 1, Streak: 1})
+	check(t, At(a, moment("2026-12-31 23:59", home), run), Sport{Sums: Sums{Day: 2, Week: 6, Month: 15, Year: 15, Ever: true}, Streak: 1})
+	check(t, At(a, moment("2027-01-01 00:00", home), run), Sport{Sums: Sums{Week: 6, Ever: true, DaysSince: 1}, Streak: 1})
 }
 
 func TestTreadmillAndTrailCountAndRidesDoNot(t *testing.T) {
 	a := []garmin.Activity{did("treadmill_running", "2027-01-05 08:00", 2, home), did("trail_running", "2027-01-05 18:00", 3, home),
 		did("cycling", "2027-01-06 08:00", 20, home)}
-	check(t, At(a, moment("2027-01-06 12:00", home), run), Sport{Week: 5, Month: 5, Year: 5, Ever: true, DaysSince: 1, Streak: 2})
+	check(t, At(a, moment("2027-01-06 12:00", home), run), Sport{Sums: Sums{Week: 5, Month: 5, Year: 5, Ever: true, DaysSince: 1}, Streak: 2})
 }
 
 func TestTheStreak(t *testing.T) {
@@ -92,7 +92,7 @@ func TestDaysAreCountedAcrossAClockChange(t *testing.T) {
 func TestARunAheadOfHomeCountsToday(t *testing.T) {
 	// Saturday morning in Tokyo is Friday evening at home.
 	a := []garmin.Activity{did("running", "2027-01-09 07:00", 4, zone("Asia/Tokyo"))}
-	check(t, At(a, moment("2027-01-08 18:00", home), run), Sport{Day: 4, Week: 4, Month: 4, Year: 4, Ever: true, Streak: 1})
+	check(t, At(a, moment("2027-01-08 18:00", home), run), Sport{Sums: Sums{Day: 4, Week: 4, Month: 4, Year: 4, Ever: true}, Streak: 1})
 }
 
 func TestWhatHasNotHappenedIsNotCounted(t *testing.T) {
@@ -147,8 +147,8 @@ func TestRidesAreCountedApart(t *testing.T) {
 		did("indoor_cycling", "2027-01-08 18:00", 0, home), // no distance, and still a ride
 	}
 	now, ride := moment("2027-01-09 12:00", home), garmin.Activity.IsRide
-	check(t, At(a, now, ride), Sport{Week: 20, Month: 20, Year: 20, Ever: true, DaysSince: 1, Streak: 2})
-	check(t, At(a, now, run), Sport{Day: 5, Week: 5, Month: 5, Year: 5, Ever: true, Streak: 2})
+	check(t, At(a, now, ride), Sport{Sums: Sums{Week: 20, Month: 20, Year: 20, Ever: true, DaysSince: 1}, Streak: 2})
+	check(t, At(a, now, run), Sport{Sums: Sums{Day: 5, Week: 5, Month: 5, Year: 5, Ever: true}, Streak: 2})
 	check(t, At(a[:1], now, ride), Sport{Streak: 1})
 	if m := Months(a, now, 1, ride)[0]; m.Miles != 30 || m.Count != 1 || m.Longest != 30 || m.Active != 1 {
 		t.Errorf("%+v", m)

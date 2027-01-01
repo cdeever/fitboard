@@ -125,7 +125,7 @@ func TestEveryPageIsReadAndNoActivityTwice(t *testing.T) {
 	}
 }
 
-func TestAMultisportActivityIsItsLegs(t *testing.T) {
+func TestAMultisportActivityIsFollowedByItsLegs(t *testing.T) {
 	f := &fake{
 		list: []map[string]any{row(10, "multi_sport", "2026-06-01 23:00:00", "2026-06-02 03:00:00", 26000.0)},
 		details: map[string]any{
@@ -138,11 +138,11 @@ func TestAMultisportActivityIsItsLegs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 2 || got[0].Type != "cycling" || got[1].Type != "running" || got[1].Metres != 5000 {
+	if len(got) != 3 || got[0].Type != "multi_sport" || got[1].Type != "cycling" || got[2].Type != "running" || got[2].Metres != 5000 {
 		t.Fatalf("got %+v", got)
 	}
-	if got[1].Listed != "2026-06-01" || got[1].Local != "2026-06-02T00:10:00" {
-		t.Errorf("the run is listed %s and started %s", got[1].Listed, got[1].Local)
+	if got[2].Listed != "2026-06-01" || got[2].Local != "2026-06-02T00:10:00" {
+		t.Errorf("the run is listed %s and started %s", got[2].Listed, got[2].Local)
 	}
 }
 
@@ -235,5 +235,35 @@ func TestWhatIsARide(t *testing.T) {
 		if got := (Activity{Type: kind}).IsRide(); got != want {
 			t.Errorf("%s: %v", kind, got)
 		}
+	}
+}
+
+func TestEveryRunAndRideHasASport(t *testing.T) {
+	runs := map[Sport]bool{Run: true, TrailRun: true, Treadmill: true}
+	rides := map[Sport]bool{Bike: true, MTB: true, BikeIndoor: true}
+	for kind, sport := range sports {
+		a := Activity{Type: kind}
+		if a.IsRun() != runs[sport] || a.IsRide() != rides[sport] {
+			t.Errorf("%s is %s; IsRun %v, IsRide %v", kind, sport, a.IsRun(), a.IsRide())
+		}
+	}
+	if s := (Activity{Type: "walking"}).Sport(); s != "" {
+		t.Errorf("walking is %q", s)
+	}
+}
+
+func TestARaceIsMarked(t *testing.T) {
+	race := row(1, "running", "2027-01-01 11:00:00", "2027-01-01 16:00:00", 5000.0)
+	race["eventType"], race["activityName"] = map[string]any{"typeKey": "race"}, "Harvest Moon 5K"
+	other := row(2, "running", "2026-12-31 11:00:00", "2026-12-31 16:00:00", 5000.0)
+	other["eventType"], other["activityName"] = map[string]any{"typeKey": "uncategorized"}, "Town Running"
+	none := row(3, "running", "2026-12-30 11:00:00", "2026-12-30 16:00:00", 5000.0)
+	none["eventType"] = nil
+	got, err := (&fake{list: []map[string]any{race, other, none}}).client(t).Activities(context.Background(), "")
+	if err != nil || len(got) != 3 {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if !got[0].Race || got[0].Name != "Harvest Moon 5K" || got[1].Race || got[2].Race {
+		t.Errorf("got %+v", got)
 	}
 }

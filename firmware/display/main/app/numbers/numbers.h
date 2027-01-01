@@ -24,6 +24,7 @@ typedef struct {
     float day_mi, week_mi, month_mi, year_mi;
     bool ever;  // false: days_since says nothing
     int days_since;
+    char race[64];  // the last one's name if it was a race, or ""
     int streak;
     int64_t read;    // when Garmin last answered, in seconds since 1970
     int read_offset; // the owner's offset from UTC then, in seconds

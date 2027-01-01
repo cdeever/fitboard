@@ -444,6 +444,46 @@ static void test_touch_map(void)
     CHECK(x == 0 && y == 0);
 }
 
+static void test_race(void)
+{
+    fb_view_t v = {.has_numbers = true, .link = FB_LINK_UP};
+    CHECK(parse(EXAMPLE, &v.numbers));
+    check_text(__LINE__, v.numbers.race, "");
+    draw_frame(&v);
+    CHECK(!lit(170, 210, FB_SCREEN_W, FB_SCREEN_H));
+
+#define WITH_RACE(name) parse_with("\"streak\"", "\"race\":" name ",\"streak\"", &v.numbers)
+    CHECK(WITH_RACE("\"Harvest Moon 5K\""));
+    check_text(__LINE__, v.numbers.race, "Harvest Moon 5K");
+    draw_frame(&v);
+    CHECK(lit(170, 210, FB_SCREEN_W - 14, 232) && !lit(FB_SCREEN_W - 12, 210, FB_SCREEN_W, FB_SCREEN_H));
+    // Trouble with the link takes its place.
+    static uint16_t without[FB_SCREEN_W * FB_SCREEN_H];
+    fb_view_t down = v;
+    down.link = FB_LINK_NO_BROKER;
+    draw_frame(&down);
+    memcpy(without, frame, sizeof(without));
+    down.numbers.race[0] = '\0';
+    draw_frame(&down);
+    CHECK(memcmp(without, frame, sizeof(without)) == 0);
+
+    // However long, it stops short of the longest "as of".
+    CHECK(WITH_RACE("\"WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW WWWWWWWWWW\""));
+    CHECK(strlen(v.numbers.race) == sizeof(v.numbers.race) - 1);
+    v.numbers.read = 1795881480; // 11/28 in the morning
+    draw_frame(&v);
+    char s[48];
+    fb_format_as_of(s, sizeof(s), &v.numbers);
+    int end = 14 + fb_text_width(&fb_font_text, s);
+    CHECK(lit(end - 8, 210, end + 1, 232) && !lit(end + 1, 210, end + 10, 232));
+
+    CHECK(WITH_RACE("\"Caf\xc3\xa9 5K\""));
+    check_text(__LINE__, v.numbers.race, "Caf 5K");
+    CHECK(WITH_RACE("\"\xe9\xa7\x85\""));
+    check_text(__LINE__, v.numbers.race, "Race");
+    CHECK(WITH_RACE("7") && v.numbers.race[0] == '\0');
+}
+
 static int write_bmp(const char *dir, const char *name)
 {
     char path[512];
@@ -483,7 +523,9 @@ static int pictures(const char *dir)
     long_ago.days_since = 12, long_ago.day_mi = long_ago.week_mi = 0, long_ago.streak = 0;
     long_ago.month_mi = 4.2f, long_ago.year_mi = 1043;
     const fb_month_t nov = {2026, 11, 42.7f, 8.1f, 296.3f, 9, 17}, big = {2026, 10, 131, 26.2f, 1254, 21, 31};
-    fb_numbers_t rode = r;
+    fb_numbers_t raced = r, long_race = r, rode = r;
+    strcpy(raced.race, "Harvest Moon 5K");
+    strcpy(long_race.race, "Ohio Valley Winter Classic Half Marathon");
     rode.days_since = 3, rode.day_mi = 0, rode.week_mi = 24.6f, rode.month_mi = 61.2f, rode.year_mi = 1480;
     const fb_month_t rides = {2026, 11, 118.4f, 31.5f, 1362, 6, 17};
     const fb_month_t none = {2026, 2, 0, 0, 11.2f, 0, 1};
@@ -492,6 +534,8 @@ static int pictures(const char *dir)
         fb_view_t view;
     } shots[] = {
         {"1-ran-today", {true, r, NULL, FB_LINK_UP, r.read, FB_RUNNING}},
+        {"1b-raced-today", {true, raced, NULL, FB_LINK_UP, r.read, FB_RUNNING}},
+        {"1c-a-long-name", {true, long_race, NULL, FB_LINK_UP, r.read, FB_RUNNING}},
         {"2-day-after", {true, rest, NULL, FB_LINK_UP, r.read, FB_RUNNING}},
         {"3-long-ago", {true, long_ago, NULL, FB_LINK_UP, r.read, FB_RUNNING}},
         {"4-old-no-broker", {true, rest, NULL, FB_LINK_NO_BROKER, r.read + 7200, FB_RUNNING}},
@@ -527,6 +571,7 @@ int main(int argc, char **argv)
     test_months();
     test_swipe();
     test_touch_map();
+    test_race();
     printf("%d checks, %d failed\n", checks, failures);
     return failures != 0;
 }

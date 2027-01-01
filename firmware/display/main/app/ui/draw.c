@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 typedef struct {
@@ -15,6 +16,7 @@ static const rgb_t LABEL = {150, 160, 178};
 static const rgb_t ACCENT = {80, 200, 160};
 static const rgb_t BIKING = {100, 170, 255};
 static const rgb_t AMBER = {255, 176, 32};
+static const rgb_t GOLD = {255, 205, 70};
 static const rgb_t RED = {255, 72, 64};
 
 // A band and the rows of the screen it holds.
@@ -245,6 +247,31 @@ static void draw_link(const band_t *band, fb_link_t link)
          link == FB_LINK_NO_WIFI ? "no WiFi" : "no broker");
 }
 
+// draw_race puts a flag and the race's name at the right of the foot, cut to
+// what is left beside "as of", which ends at from.
+static void draw_race(const band_t *band, int from, const char *race)
+{
+    const int flag_w = 16, gap = 12;
+    int room = RIGHT_EDGE - flag_w - gap - from;
+    char name[sizeof(((fb_numbers_t *)0)->race) + 4];
+    size_t n = strlen(race);
+    snprintf(name, sizeof(name), "%s", race);
+    while (fb_text_width(&fb_font_text, name) > room && n > 0) {
+        n--;
+        while (n > 0 && race[n - 1] == ' ') {
+            n--;
+        }
+        snprintf(name, sizeof(name), "%.*s...", (int)n, race);
+    }
+    text(band, &fb_font_text, RIGHT_EDGE, FOOT_Y, RIGHT, WHITE, name);
+
+    int x = RIGHT_EDGE - fb_text_width(&fb_font_text, name) - flag_w;
+    box(band, x, FOOT_Y - 14, 2, 15, GOLD);
+    for (int i = 0; i < 8; i++) {
+        box(band, x + 2, FOOT_Y - 14 + i, 9 - 2 * abs(i * 2 - 7) / 7, 1, GOLD);
+    }
+}
+
 void fb_draw(const fb_view_t *view, int y0, int rows, uint16_t *pixels)
 {
     band_t band = {pixels, y0, rows};
@@ -281,4 +308,8 @@ void fb_draw(const fb_view_t *view, int y0, int rows, uint16_t *pixels)
     bool old = fb_numbers_is_old(r, view->now);
     fb_format_as_of(line, sizeof(line), r);
     text(&band, &fb_font_text, MARGIN, FOOT_Y, LEFT, old ? AMBER : LABEL, line);
+    // Trouble with the link is said in the same place, and matters more.
+    if (view->month == NULL && r->race[0] != '\0' && view->link == FB_LINK_UP) {
+        draw_race(&band, MARGIN + fb_text_width(&fb_font_text, line), r->race);
+    }
 }
