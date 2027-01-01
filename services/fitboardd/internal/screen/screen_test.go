@@ -31,8 +31,10 @@ func TestTheMessage(t *testing.T) {
 		n    numbers.Sport
 		want string
 	}{
-		{numbers.Sport{Day: 3.1149, Week: 12.4, Month: 21.746, Year: 21.746, Ever: true, Streak: 5},
+		{numbers.Sport{Sums: numbers.Sums{Day: 3.1149, Week: 12.4, Month: 21.746, Year: 21.746, Ever: true}, Streak: 5},
 			`{"date":"2027-01-09","miles":{"day":3.11,"week":12.4,"month":21.75,"year":21.75},"days_since":0,"streak":5,"read":"2027-01-09T08:45:12-05:00"}`},
+		{numbers.Sport{Sums: numbers.Sums{Ever: true}, Race: "Harvest Moon 5K"},
+			`{"date":"2027-01-09","miles":{"day":0,"week":0,"month":0,"year":0},"days_since":0,"race":"Harvest Moon 5K","streak":0,"read":"2027-01-09T08:45:12-05:00"}`},
 		{numbers.Sport{},
 			`{"date":"2027-01-09","miles":{"day":0,"week":0,"month":0,"year":0},"days_since":null,"streak":0,"read":"2027-01-09T08:45:12-05:00"}`},
 	} {
@@ -71,7 +73,7 @@ func TestEachSportHasItsOwnMessages(t *testing.T) {
 		at("running", "2027-01-09T07:00:00", 1609.344), at("cycling", "2027-01-08T07:00:00", 16093.44),
 		at("cycling", "2026-12-08T07:00:00", 32186.88),
 	}, now, now)
-	if err != nil || len(got) != 4 {
+	if err != nil || len(got) != 5 {
 		t.Fatalf("%d messages, %v", len(got), err)
 	}
 	for i, want := range []struct{ name, has string }{
@@ -79,10 +81,27 @@ func TestEachSportHasItsOwnMessages(t *testing.T) {
 		{"running-months", `{"month":"2026-12","miles":0,"runs":0,"longest":0,"active":1,"year":0}`},
 		{"biking", `"miles":{"day":0,"week":10,"month":10,"year":10},"days_since":1,"streak":2`},
 		{"biking-months", `{"month":"2026-12","miles":20,"rides":1,"longest":20,"active":1,"year":20}`},
+		{"tiles", `{"date":"2027-01-09","streak":2,"read":"2027-01-09T09:00:00-05:00","pages":[[{"id":"run","name":"RUN","unit":"mi","color":"50c8a0","days_since":0,"day":1,"week":1,"month":1,"year":1},{"id":"gym","name":"GYM","unit":"visits","color":"ffaf5a","days_since":null,`},
 	} {
 		if got[i].Name != want.name || !strings.Contains(string(got[i].Payload), want.has) {
 			t.Errorf("%s: %s\nwant %s: … %s", got[i].Name, got[i].Payload, want.name, want.has)
 		}
+	}
+}
+
+func TestTheTilesFitTheDisplay(t *testing.T) {
+	now := time.Date(2027, 1, 9, 9, 0, 0, 0, eastern(t))
+	// A race with a long name in every tile, and far more miles than anyone.
+	var all []garmin.Activity
+	for _, kind := range []string{"running", "trail_running", "treadmill_running", "cycling", "mountain_biking",
+		"indoor_cycling", "indoor_rowing", "stair_climbing", "strength_training", "jump_rope", "inline_skating",
+		"lap_swimming", "multi_sport", "open_water_swimming"} {
+		all = append(all, garmin.Activity{Type: kind, Local: "2027-01-09T07:00:00", Start: now.Add(-time.Hour),
+			Metres: 1e8, Seconds: 1e7, Race: true, Name: strings.Repeat("é", 60)})
+	}
+	got, err := Tiles(all, now, now)
+	if err != nil || strings.Count(string(got), `"race"`) != 15 || len(got) > 4096 {
+		t.Errorf("%d bytes, %v", len(got), err)
 	}
 }
 

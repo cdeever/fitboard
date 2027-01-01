@@ -29,6 +29,7 @@ make monitor PORT=…
 - **It goes dark after five minutes**
   ([ADR-0005](../../docs/content/docs/architecture/decisions/0005-the-display-sleeps-until-touched.md)).
   A touch lights it, and so do a new run or ride and a connection lost for a minute.
+- **A flag and a name at the foot** mean the last run or ride was a race.
 - **A swipe up goes to biking**, pulling it in from below, and one down goes
   back to running.
 - **A swipe to the right goes back a month**, up to twenty-four, pulling it in

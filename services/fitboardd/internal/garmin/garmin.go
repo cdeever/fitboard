@@ -47,6 +47,11 @@ type Activity struct {
 	Start   time.Time
 	Metres  float64 // 0 when Garmin has no distance
 	Seconds float64
+	// Race is whether the owner gave it the event type "Race" in Garmin
+	// Connect, and Name is what it is called there. A leg has neither: they
+	// are the whole activity's.
+	Race bool
+	Name string
 }
 
 // StatusError is an answer from Garmin other than success. It never carries
@@ -91,6 +96,10 @@ type listed struct {
 	Type struct {
 		Key string `json:"typeKey"`
 	} `json:"activityType"`
+	Event struct {
+		Key string `json:"typeKey"`
+	} `json:"eventType"`
+	Name     string  `json:"activityName"`
 	Local    string  `json:"startTimeLocal"`
 	GMT      string  `json:"startTimeGMT"`
 	Distance float64 `json:"distance"`
@@ -115,7 +124,7 @@ type detail struct {
 
 // Activities returns every activity listed on or after the local date from
 // (YYYY-MM-DD), or the whole history when from is empty. A multisport
-// activity is replaced by its legs, so that its run is counted once. Any
+// activity is followed by its legs, which have the runs and rides in it. Any
 // failure fails the whole read: a partial list is never returned.
 func (c *Client) Activities(ctx context.Context, from string) ([]Activity, error) {
 	var out []Activity
@@ -144,6 +153,7 @@ func (c *Client) Activities(ctx context.Context, from string) ([]Activity, error
 				return nil, err
 			}
 			a.Listed = a.Local[:len("2006-01-02")]
+			a.Race, a.Name = r.Event.Key == "race", r.Name
 			if a.Type != multiSport {
 				out = append(out, a)
 				continue
@@ -160,17 +170,13 @@ func (c *Client) Activities(ctx context.Context, from string) ([]Activity, error
 	}
 }
 
-// legs returns the parts of a multisport activity, or the activity itself
-// when Garmin names none.
+// legs returns a multisport activity and then its parts, if Garmin names any.
 func (c *Client) legs(ctx context.Context, whole Activity) ([]Activity, error) {
 	var d detail
 	if err := c.get(ctx, activityPath+strconv.FormatInt(whole.ID, 10), nil, &d); err != nil {
 		return nil, err
 	}
-	if len(d.Metadata.ChildIDs) == 0 {
-		return []Activity{whole}, nil
-	}
-	var out []Activity
+	out := []Activity{whole}
 	for _, id := range d.Metadata.ChildIDs {
 		var leg detail
 		if err := c.get(ctx, activityPath+strconv.FormatInt(id, 10), nil, &leg); err != nil {

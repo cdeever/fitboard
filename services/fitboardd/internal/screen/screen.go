@@ -1,5 +1,5 @@
 // Package screen makes the message each of the display's screens is drawn
-// from, and says when to send it (ADR-0003, ADR-0006, ADR-0007).
+// from, and says when to send it (ADR-0003, ADR-0006, ADR-0007, ADR-0008).
 package screen
 
 import (
@@ -11,6 +11,7 @@ import (
 
 	"github.com/cdeever/fitboard/services/fitboardd/internal/garmin"
 	"github.com/cdeever/fitboard/services/fitboardd/internal/numbers"
+	"github.com/cdeever/fitboard/services/fitboardd/internal/tiles"
 )
 
 type miles struct {
@@ -24,6 +25,7 @@ type sport struct {
 	Date      string `json:"date"`
 	Miles     miles  `json:"miles"`
 	DaysSince *int   `json:"days_since"` // null when there was never one
+	Race      string `json:"race,omitempty"`
 	Streak    int    `json:"streak"`
 	Read      string `json:"read"`
 }
@@ -34,6 +36,7 @@ func Now(n numbers.Sport, now, read time.Time) ([]byte, error) {
 	m := sport{
 		Date:   now.Format(time.DateOnly),
 		Miles:  miles{hundredths(n.Day), hundredths(n.Week), hundredths(n.Month), hundredths(n.Year)},
+		Race:   n.Race,
 		Streak: n.Streak,
 		Read:   read.In(now.Location()).Format(time.RFC3339),
 	}
@@ -71,6 +74,41 @@ func Months(months []numbers.Month, rides bool) ([]byte, error) {
 	return json.Marshal(map[string]any{"months": out})
 }
 
+type tile struct {
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	Unit      string  `json:"unit"`
+	Color     string  `json:"color"`
+	DaysSince *int    `json:"days_since"` // null when there was never one
+	Race      string  `json:"race,omitempty"`
+	Day       float64 `json:"day"`
+	Week      float64 `json:"week"`
+	Month     float64 `json:"month"`
+	Year      float64 `json:"year"`
+}
+
+// Tiles is the larger display's message at now, in now's time zone.
+func Tiles(activities []garmin.Activity, now, read time.Time) ([]byte, error) {
+	pages := make([][]tile, len(tiles.Pages))
+	for i, p := range tiles.Pages {
+		for _, t := range p {
+			n := t.At(activities, now)
+			out := tile{ID: t.ID, Name: t.Name, Unit: string(t.Unit), Color: t.Color, Race: t.LastRace(activities, now),
+				Day: hundredths(n.Day), Week: hundredths(n.Week), Month: hundredths(n.Month), Year: hundredths(n.Year)}
+			if n.Ever {
+				out.DaysSince = &n.DaysSince
+			}
+			pages[i] = append(pages[i], out)
+		}
+	}
+	return json.Marshal(struct {
+		Date   string   `json:"date"`
+		Streak int      `json:"streak"`
+		Read   string   `json:"read"`
+		Pages  [][]tile `json:"pages"`
+	}{now.Format(time.DateOnly), numbers.Streak(activities, now), read.In(now.Location()).Format(time.RFC3339), pages})
+}
+
 func hundredths(v float64) float64 { return math.Round(v*100) / 100 }
 
 // Store is where the activities are.
@@ -85,8 +123,8 @@ type Message struct {
 	Payload []byte
 }
 
-// Messages are all that the display is sent, for each sport its numbers now
-// and its months gone by.
+// Messages are all that the displays are sent: for the smaller, each sport's
+// numbers now and its months gone by, and for the larger, its tiles.
 func Messages(activities []garmin.Activity, now, read time.Time) ([]Message, error) {
 	var out []Message
 	for _, s := range []struct {
@@ -104,7 +142,11 @@ func Messages(activities []garmin.Activity, now, read time.Time) ([]Message, err
 		}
 		out = append(out, Message{s.name, current}, Message{s.name + "-months", months})
 	}
-	return out, nil
+	tiles, err := Tiles(activities, now, read)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, Message{"tiles", tiles}), nil
 }
 
 // Sender sends the messages to the display. It returns false when there is no

@@ -99,6 +99,18 @@ static bool parse_count(const cJSON *v, int *out)
     return true;
 }
 
+// copy_ascii keeps what the display has letters for.
+static void copy_ascii(char *out, size_t size, const char *s)
+{
+    size_t n = 0;
+    for (; *s != '\0' && n + 1 < size; s++) {
+        if (*s >= 32 && *s < 127) {
+            out[n++] = *s;
+        }
+    }
+    out[n] = '\0';
+}
+
 bool fb_numbers_parse(const char *json, size_t len, fb_numbers_t *out)
 {
     cJSON *root = cJSON_ParseWithLength(json, len);
@@ -114,6 +126,13 @@ bool fb_numbers_parse(const char *json, size_t len, fb_numbers_t *out)
               (!r.ever || parse_count(since, &r.days_since)) &&
               parse_count(cJSON_GetObjectItemCaseSensitive(root, "streak"), &r.streak) &&
               parse_time(cJSON_GetObjectItemCaseSensitive(root, "read"), &r.read, &r.read_offset);
+    const cJSON *race = cJSON_GetObjectItemCaseSensitive(root, "race");
+    if (cJSON_IsString(race)) {
+        copy_ascii(r.race, sizeof(r.race), race->valuestring);
+        if (r.race[0] == '\0') {
+            snprintf(r.race, sizeof(r.race), "Race"); // a name in other letters
+        }
+    }
     cJSON_Delete(root);
     if (ok) {
         *out = r;

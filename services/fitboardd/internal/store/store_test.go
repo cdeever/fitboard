@@ -142,3 +142,20 @@ func TestAnotherSchemaIsEmptied(t *testing.T) {
 		t.Fatal("an emptied store remembers a whole read")
 	}
 }
+
+func TestAnActivityComesBackWhole(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	want := garmin.Activity{ID: 7, Type: "running", Listed: "2027-01-09", Local: "2027-01-09T09:00:00",
+		Start: time.Date(2027, 1, 9, 14, 0, 0, 0, time.UTC), Metres: 5000, Seconds: 1500, Race: true, Name: "Harvest Moon 5K"}
+	if err := s.Replace(context.Background(), "", []garmin.Activity{want}, want.Start); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Activities(context.Background())
+	if err != nil || len(got) != 1 || got[0] != want {
+		t.Errorf("got %+v, %v\nwant %+v", got, err, want)
+	}
+}
